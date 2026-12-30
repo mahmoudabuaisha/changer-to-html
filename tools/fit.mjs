@@ -39,18 +39,23 @@ try {
     for (const l of lines) {
       fits[l.id] = {};
       for (const f of families) {
-        let best = null;
-        for (const w of weights) {
+        fits[l.id][f] = weights.map((w) => {
           const m = measure(l, f, w);
-          if (m.left + m.right <= 0 || m.up + m.down <= 0) continue;
+          if (m.left + m.right <= 0 || m.up + m.down <= 0) return null;
           const sw = l.ink.w / (m.left + m.right); const sh = l.ink.h / (m.up + m.down);
-          const shape = Math.abs(Math.log(sw / sh)); const weightError = Math.abs(Math.log(coverage(l, f, w, m) / l.coverage));
-          const cost = shape + weightError;
-          if (!best || cost < best.cost) best = { w, m, sw, sh, cost };
-        }
-        fits[l.id][f] = best;
-        score[f] += best ? Math.min(best.cost, 1) * Math.sqrt(l.text.length) : 1;
+          return { w, m, sw, sh, shape: Math.abs(Math.log(sw / sh)), heavier: Math.log(l.coverage / coverage(l, f, w, m)) };
+        }).filter(Boolean);
       }
+    }
+    // A blurred photo makes every stroke look heavier. It affects small text most. The page shares one such bias, so it is
+    // estimated first; judging lines one by one would make some of them bold at random.
+    for (const f of families) {
+      const pick = (l, page) => { const bias = page * Math.min(1.3, 3.5 / l.ink.h); return fits[l.id][f].map((o) => ({ ...o, cost: o.shape + Math.abs(o.heavier - bias) })).reduce((a, b) => (a && a.cost <= b.cost ? a : b), null); };
+      const total = (bias) => lines.reduce((sum, l) => { const b = pick(l, bias); return sum + (b ? Math.min(b.cost, 1) * Math.sqrt(l.text.length) : 1); }, 0) * (1 + 0.25 * Math.abs(bias));
+      let bias = 0;
+      for (let c = -0.2; c <= 0.8; c += 0.02) if (total(c) < total(bias) - 1e-6) bias = c;
+      score[f] = total(bias);
+      for (const l of lines) fits[l.id][f] = pick(l, bias);
     }
     const family = families.reduce((a, b) => (score[b] < score[a] ? b : a));
     const px = 100; // measurements are per 100 px of font size

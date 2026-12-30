@@ -1,0 +1,164 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Documents\DocumentAnalyzer;
+use App\Models\Document;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Process;
+use Tests\Support\ScriptedAnalyzer;
+use Tests\TestCase;
+
+/** Digital PDFs, bad photos and files with several pages, through the real pipeline. */
+class RealInputsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /** @return array<string, mixed> */
+    private function convert(string $file, string $status = 'ready'): array
+    {
+        $id = $this->post('/api/documents', ['file' => $this->upload($file, (string) file_get_contents(base_path("samples/files/$file")))])->assertCreated()->json('id');
+        $doc = $this->getJson("/api/documents/$id")->assertOk()->json();
+        $this->assertSame($status, $doc['status'], (string) $doc['error']);
+
+        return $doc;
+    }
+
+    /**
+     * @param  array<string, mixed>  $page
+     * @return list<string>
+     */
+    private function lines(array $page): array
+    {
+        $out = [];
+        foreach ($page['elements'] as $e) {
+            foreach ($e['body']['lines'] ?? [] as $l) {
+                $out[] = trim(implode('', array_map(fn (array $t): string => $t['text'].($t['spaceAfter'] ? ' ' : ''), $l['tokens'])));
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $page
+     * @return list<array<string, mixed>>
+     */
+    private function tokens(array $page): array
+    {
+        return collect($page['elements'])->flatMap(fn (array $e): array => $e['body']['lines'] ?? [])->flatMap(fn (array $l): array => $l['tokens'])->all();
+    }
+
+    private function assertNoSilentErrors(array $page, string $truth): void
+    {
+        $true = implode(' ', array_column(json_decode((string) file_get_contents(base_path("samples/truth/$truth.json")), true)['lines'], 'text'));
+        foreach ($this->tokens($page) as $t) {
+            if (in_array($t['kind'], ['money', 'date', 'number', 'percent', 'code'], true) && $t['evidence']['review'] === 'ok') {
+                $this->assertStringContainsString($t['text'], $true);
+            }
+        }
+    }
+
+    public function test_a_pdf_from_another_program_is_read_from_its_own_text(): void
+    {
+        $page = $this->convert('digital-office.pdf')['model']['pages'][0];
+        $this->assertSame('digital_pdf', $page['sourceKind']);
+        $lines = $this->lines($page);
+        foreach (['عرض سعر رقم QT-2026-0088', 'السادة بلدية الوادي الأخضر', 'التاريخ: 21/05/2026', 'أعمال دهان الطابق الأول', 'لافتات إرشادية Signs', '2,160.00', 'الإجمالي 4,197.50 شيكل لا غير', 'هذا العرض صالح لمدة ثلاثين يوما من تاريخه.'] as $want) {
+            $this->assertContains($want, $lines);
+        }
+        $this->assertSame([], array_filter($this->tokens($page), fn (array $t): bool => $t['evidence']['review'] !== 'ok'));
+    }
+
+    public function test_a_garbled_text_layer_is_refused(): void
+    {
+        $page = $this->convert('garbled-text-ar.pdf')['model']['pages'][0];
+        $this->assertSame('scan', $page['sourceKind']);
+        $this->assertContains('رقم الفاتورة: INV-2026-0147', $this->lines($page));
+        $this->assertNoSilentErrors($page, 'invoice-ar');
+    }
+
+    public function test_a_password_is_reported(): void
+    {
+        $this->assertSame('pdf_locked', $this->convert('locked.pdf', 'failed')['error']);
+    }
+
+    public function test_a_file_mixes_digital_and_scanned_pages(): void
+    {
+        $doc = $this->convert('mixed-3-pages.pdf');
+        $pages = $doc['model']['pages'];
+        $this->assertSame(['digital_pdf', 'scan', 'digital_pdf'], array_column($pages, 'sourceKind'));
+        $this->assertSame(3, $doc['page_count']);
+        $this->assertContains('Digital thermometer', $this->lines($pages[1]));
+        $this->assertNoSilentErrors($pages[1], 'invoice-en');
+
+        $pdf = $this->get("/api/documents/{$doc['id']}/pdf")->assertOk()->baseResponse->getFile()->getPathname();
+        $this->assertStringContainsString('3', Process::run([config('documents.python'), '-c', 'import sys,pypdfium2;print(len(pypdfium2.PdfDocument(sys.argv[1])))', $pdf])->output());
+    }
+
+    public function test_a_photo_is_straightened_and_its_corners_can_be_changed(): void
+    {
+        $doc = $this->convert('photo-en.jpg');
+        $page = $doc['model']['pages'][0];
+        $this->assertSame('photo', $page['sourceKind']);
+        foreach ([[520, 380], [2700, 560], [2520, 3640], [300, 3480]] as $i => [$x, $y]) {
+            $this->assertEqualsWithDelta($x, $page['source']['corners'][$i][0], 8);
+            $this->assertEqualsWithDelta($y, $page['source']['corners'][$i][1], 8);
+        }
+        $this->assertNoSilentErrors($page, 'invoice-en');
+        $url = "/api/documents/{$doc['id']}/pages/1/corners";
+
+        $this->postJson($url, ['revision' => 1, 'corners' => [[520, 380], [2520, 3640], [2700, 560], [300, 3480]]])->assertStatus(422);
+        $this->postJson($url, ['revision' => 9, 'corners' => $page['source']['corners']])->assertStatus(409);
+        $this->postJson("/api/documents/{$doc['id']}/pages/2/corners", ['revision' => 1, 'corners' => $page['source']['corners']])->assertNotFound();
+
+        $chosen = [[525, 385], [2695, 563], [2517, 3636], [304, 3476]];
+        $this->postJson($url, ['revision' => 1, 'corners' => $chosen])->assertStatus(202);
+        $after = $this->getJson("/api/documents/{$doc['id']}")->json();
+        $this->assertSame(['ready', null, 2], [$after['status'], $after['error'], $after['revision']]);
+        $source = $after['model']['pages'][0]['source'];
+        $this->assertSame('user', $source['cornersChosenBy']);
+        $this->assertEquals($chosen, $source['corners']);
+        $this->assertSame([], array_intersect(array_column($this->tokens($page), 'id'), array_column($this->tokens($after['model']['pages'][0]), 'id')), 'ids are never reused');
+
+        // Corners around bare desk hold no text. The finished document must survive that.
+        $this->postJson($url, ['revision' => 2, 'corners' => [[20, 3700], [900, 3700], [900, 4000], [20, 4000]]])->assertStatus(202);
+        $kept = $this->getJson("/api/documents/{$doc['id']}")->json();
+        $this->assertSame('ready', $kept['status']);
+        $this->assertNotNull($kept['error']);
+        $this->assertSame($after['model'], $kept['model']);
+        $this->get("/api/documents/{$doc['id']}/pages/1/clean")->assertOk();
+        $this->assertSame(1, Document::count());
+    }
+
+    public function test_a_retry_continues_from_the_page_that_failed(): void
+    {
+        $analyzer = new ScriptedAnalyzer;
+        $analyzer->failOn = 2;
+        $this->app->instance(DocumentAnalyzer::class, $analyzer);
+        $doc = $this->convert('mixed-3-pages.pdf', 'failed');
+        $this->assertSame(['api_busy', 'read', 2], [$doc['error'], $doc['step'], $doc['page']]);
+        $this->postJson("/api/documents/{$doc['id']}/retry")->assertOk();
+        $this->getJson("/api/documents/{$doc['id']}")->assertJson(['status' => 'ready']);
+        $this->assertSame(4, $analyzer->reads, 'page 1 is not read, or paid for, twice');
+    }
+
+    public function test_a_correction_from_the_comparison_is_applied_but_marked_for_review(): void
+    {
+        $analyzer = new ScriptedAnalyzer;
+        $analyzer->differences = function (array $lines, int $time): array {
+            $id = array_search('Digital thermometer', $lines, true);
+
+            return $id === false ? [] : [['line' => $id, 'note' => 'كلمة مختلفة', 'corrected' => 'Digital barometer']];
+        };
+        $this->app->instance(DocumentAnalyzer::class, $analyzer);
+        $page = $this->convert('faint-en.jpg')['model']['pages'][0];
+        $this->assertContains('Digital barometer', $this->lines($page));
+        $token = collect($this->tokens($page))->firstWhere('text', 'barometer');
+        $this->assertSame('doubtful', $token['evidence']['review']);
+        $this->assertContains('Digital thermometer', $token['evidence']['alternatives']);
+        $this->assertSame('ok', collect($this->tokens($page))->firstWhere('text', 'Digital')['evidence']['review']);
+        $this->assertLessThanOrEqual(3, $page['selfCheck']['rounds']);
+        $this->assertSame(2, $analyzer->comparisons);
+    }
+}

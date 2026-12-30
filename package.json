@@ -7,7 +7,7 @@
         "dev": "vite",
         "typecheck": "vue-tsc --noEmit",
         "test": "vitest run",
-        "e2e": "node tests/e2e/invoice.mjs"
+        "e2e": "node tests/e2e/invoice.mjs && node tests/e2e/pages.mjs"
     },
     "devDependencies": {
         "@fontsource/amiri": "^6.0.0",

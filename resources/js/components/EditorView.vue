@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import { api, ApiError } from '../api.ts';
 import { errorText, t } from '../i18n.ts';
 import { useEditor } from '../stores/editor.ts';
+import type { Page } from '../render/types.ts';
+import CheckReport from './CheckReport.vue';
+import CornersDialog from './CornersDialog.vue';
 import Inspector from './Inspector.vue';
 import LocaleSwitch from './LocaleSwitch.vue';
 import PageCanvas from './PageCanvas.vue';
@@ -18,19 +21,68 @@ const blend = ref(50);
 const hovered = ref<string | null>(null);
 const exporting = ref(false);
 const warning = ref<HTMLDialogElement>();
-const panes = ref<HTMLElement[]>([]);
+const sourcePane = ref<HTMLElement>();
+const editPane = ref<HTMLElement>();
 const canvas = ref<InstanceType<typeof PageCanvas>[]>([]);
 
-const page = computed(() => store.model?.pages[0] ?? null);
-const box = computed(() => (page.value ? { width: `calc(${page.value.widthMm}mm * ${zoom.value})`, height: `calc(${page.value.heightMm}mm * ${zoom.value})` } : {}));
+const pages = computed(() => store.model?.pages ?? []);
+const inView = ref(1);
+const page = computed(() => pages.value[inView.value - 1] ?? pages.value[0] ?? null);
+const checked = computed(() => store.current?.page ?? page.value);
+const area = ref<[number, number, number, number] | null>(null);
+const untouched = ref<Record<string, boolean>>({});
+const adjusting = shallowRef<Page | null>(null); // kept as the store's own object, so its number can be found
+const working = ref<string | null>(null);
+let gone = false;
+const box = (p: Page): Record<string, string> => ({ width: `calc(${p.widthMm}mm * ${zoom.value})`, height: `calc(${p.heightMm}mm * ${zoom.value})` });
+const wasCleaned = (p: Page): boolean => p.source.originalImage !== p.source.cleanImage;
 const setZoom = (z: number): void => { zoom.value = Math.min(3, Math.max(0.3, Math.round(z * 20) / 20)); };
 
 /** Both panes show the same place. */
 function scrolled(e: Event): void {
   const from = e.target as HTMLElement;
-  for (const p of panes.value) {
-    if (p !== from && (Math.abs(p.scrollTop - from.scrollTop) > 1 || Math.abs(p.scrollLeft - from.scrollLeft) > 1)) p.scrollTo(from.scrollLeft, from.scrollTop);
+  const middle = from.getBoundingClientRect().top + from.clientHeight / 2;
+  const at = [...from.querySelectorAll('[data-sheet]')].findIndex((s) => s.getBoundingClientRect().bottom >= middle);
+  if (at >= 0) inView.value = at + 1;
+  for (const p of [sourcePane.value, editPane.value]) {
+    if (p && p !== from && (Math.abs(p.scrollTop - from.scrollTop) > 1 || Math.abs(p.scrollLeft - from.scrollLeft) > 1)) p.scrollTo(from.scrollLeft, from.scrollTop);
   }
+}
+
+function goTo(n: number): void {
+  const target = Math.min(pages.value.length, Math.max(1, n));
+  store.selected = null;
+  const pane = editPane.value;
+  const sheet = pane?.querySelectorAll('[data-sheet]')[target - 1];
+  if (pane && sheet) pane.scrollTop += sheet.getBoundingClientRect().top - pane.getBoundingClientRect().top - 16;
+}
+
+async function open(): Promise<void> {
+  const doc = await api.get(props.docId);
+  if (!doc.model) return emit('leave');
+  const families = new Set(doc.model.pages.flatMap((p) => p.elements.flatMap((e) => (e.type === 'text' || e.type === 'cell' ? [e.body.style.fontFamily] : []))));
+  await Promise.all([...families].flatMap((f) => [400, 700].map((w) => document.fonts.load(`${w} 16px "${f}"`, 'أب ab 12'))));
+  store.load(props.docId, doc.model);
+  store.revision = doc.revision;
+}
+
+/** One page is being converted again. The editor is covered until the new page is ready. */
+async function reconverted(): Promise<void> {
+  adjusting.value = null;
+  working.value = 'queued';
+  try {
+    for (;;) {
+      const d = await api.status(props.docId);
+      if (gone) return;
+      if (d.status === 'ready') {
+        await open();
+        error.value = d.error;
+        break;
+      }
+      working.value = d.step ?? 'queued';
+      await new Promise((done) => { setTimeout(done, 800); });
+    }
+  } catch (e) { error.value = e instanceof ApiError ? e.message : 'unexpected'; } finally { working.value = null; }
 }
 
 async function exportPdf(force = false): Promise<void> {
@@ -57,7 +109,7 @@ function key(e: KeyboardEvent): void {
     else if (!typing && k === 'y') { e.preventDefault(); store.redo(); }
   } else if (!typing && store.selected && e.key === 'Enter' && !(e.target as HTMLElement).closest('button')) {
     e.preventDefault();
-    canvas.value[0]?.startTyping(store.selected);
+    for (const c of canvas.value) c.startTyping(store.selected);
   } else if (!typing && e.key === 'Escape') store.selected = null;
 }
 const leaving = (e: BeforeUnloadEvent): void => { if (store.saveState !== 'saved') e.preventDefault(); };
@@ -66,18 +118,15 @@ onMounted(async () => {
   addEventListener('keydown', key);
   addEventListener('beforeunload', leaving);
   try {
-    const doc = await api.get(props.docId);
-    if (!doc.model) return emit('leave');
-    await Promise.all([400, 700].map((w) => document.fonts.load(`${w} 16px "${doc.model!.fontSubstitutions[0]?.used ?? 'Cairo'}"`, 'أب ab 12')));
-    store.load(props.docId, doc.model);
-    store.revision = doc.revision;
+    await open();
+    if ((await api.status(props.docId)).status !== 'ready') await reconverted();
   } catch (e) { error.value = e instanceof ApiError ? e.message : 'unexpected'; }
 });
-onUnmounted(() => { removeEventListener('keydown', key); removeEventListener('beforeunload', leaving); void store.save(); });
+onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEventListener('beforeunload', leaving); void store.save(); });
 </script>
 
 <template>
-  <div class="flex h-full flex-col">
+  <div class="relative flex h-full flex-col overflow-hidden">
     <header class="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-4 py-2">
       <button class="btn" @click="emit('leave')">{{ t('back') }}</button>
       <h1 class="min-w-0 truncate px-2 font-bold"><bdi>{{ store.model?.title }}</bdi></h1>
@@ -91,6 +140,11 @@ onUnmounted(() => { removeEventListener('keydown', key); removeEventListener('be
         <span class="w-12 text-center text-sm tabular-nums">{{ Math.round(zoom * 100) }}%</span>
         <button class="btn" aria-label="+" @click="setZoom(zoom + .1)">+</button>
       </div>
+      <div v-if="pages.length > 1" class="flex items-center gap-1" role="group" :aria-label="t('page')">
+        <button class="btn" :disabled="inView <= 1" :aria-label="t('pagePrevious')" @click="goTo(inView - 1)">↑</button>
+        <span class="text-sm tabular-nums" data-test="page-number">{{ t('page') }} <bdi>{{ inView }} / {{ pages.length }}</bdi></span>
+        <button class="btn" :disabled="inView >= pages.length" :aria-label="t('pageNext')" data-test="page-next" @click="goTo(inView + 1)">↓</button>
+      </div>
       <LocaleSwitch />
       <button class="btn btn-main" :disabled="exporting || !page" data-test="pdf" @click="exportPdf()">{{ t(exporting ? 'exporting' : 'pdf') }}</button>
     </header>
@@ -98,19 +152,32 @@ onUnmounted(() => { removeEventListener('keydown', key); removeEventListener('be
 
     <div v-if="page" class="flex min-h-0 flex-1">
       <div class="flex min-w-0 flex-1 gap-px">
-        <section v-if="!overlay" ref="panes" class="min-w-0 flex-1 overflow-auto p-4" :aria-label="t('original')" @scroll.passive="scrolled">
-          <h2 class="mb-2 text-sm font-medium text-muted">{{ t('original') }}</h2>
-          <div class="mx-auto bg-white shadow-sm" :style="box"><SourcePage :token="hovered ?? store.selected" /></div>
+        <section v-if="!overlay" ref="sourcePane" class="min-w-0 flex-1 overflow-auto p-4" :aria-label="t('original')" @scroll.passive="scrolled">
+          <div class="mb-2 flex h-7 items-center gap-2">
+            <h2 class="me-auto text-sm font-medium text-muted">{{ t('original') }}</h2>
+            <template v-if="page">
+              <button v-if="wasCleaned(page)" class="btn btn-small" :aria-pressed="!!untouched[page.id]" data-test="untouched" @click="untouched[page.id] = !untouched[page.id]">{{ t(untouched[page.id] ? 'showClean' : 'showRaw') }}</button>
+              <button class="btn btn-small" data-test="corners-open" @click="adjusting = page">{{ t('corners') }}</button>
+            </template>
+          </div>
+          <div v-for="p in pages" :key="p.id" class="mx-auto mb-6 bg-white shadow-sm last:mb-0" :style="box(p)" data-sheet>
+            <SourcePage :page="p" :token="hovered ?? store.selected" :area="p === checked ? area : null" :view="untouched[p.id] ? 'raw' : 'clean'" />
+          </div>
         </section>
-        <section ref="panes" class="min-w-0 flex-1 overflow-auto p-4" :aria-label="t('editable')" @scroll.passive="scrolled">
-          <h2 class="mb-2 text-sm font-medium text-muted">{{ t('editable') }}</h2>
-          <div class="relative mx-auto bg-white shadow-sm" :style="box" dir="ltr">
-            <PageCanvas ref="canvas" :page="page" :scale="zoom" @hover="hovered = $event" />
-            <div v-if="overlay" class="pointer-events-none absolute inset-0" :style="{ opacity: blend / 100 }"><SourcePage :token="hovered ?? store.selected" /></div>
+        <section ref="editPane" class="min-w-0 flex-1 overflow-auto p-4" :aria-label="t('editable')" @scroll.passive="scrolled">
+          <h2 class="mb-2 flex h-7 items-center text-sm font-medium text-muted">{{ t('editable') }}</h2>
+          <div v-for="p in pages" :key="p.id" class="relative mx-auto mb-6 bg-white shadow-sm last:mb-0" :style="box(p)" dir="ltr" data-sheet>
+            <PageCanvas ref="canvas" :page="p" :scale="zoom" @hover="hovered = $event" />
+            <div v-if="overlay" class="pointer-events-none absolute inset-0" :style="{ opacity: blend / 100 }"><SourcePage :page="p" :token="hovered ?? store.selected" :area="p === checked ? area : null" /></div>
           </div>
         </section>
       </div>
-      <Inspector />
+      <Inspector><CheckReport v-if="checked" :page="checked" :number="store.pageNumber(checked)" @area="area = $event" /></Inspector>
+    </div>
+
+    <CornersDialog v-if="adjusting" :page="adjusting" :number="store.pageNumber(adjusting)" @close="adjusting = null" @started="reconverted" />
+    <div v-if="working" class="fixed inset-0 z-10 flex items-center justify-center bg-desk/85" role="status" data-test="working">
+      <p class="flex items-center gap-3 rounded-lg bg-panel px-6 py-4 shadow-sm"><span class="size-4 animate-spin rounded-full border-2 border-act border-t-transparent motion-reduce:animate-none" />{{ errorText(working) }}</p>
     </div>
 
     <dialog ref="warning" class="m-auto w-96 rounded-lg bg-panel p-6 text-text backdrop:bg-text/40">

@@ -20,11 +20,18 @@ final class LocalAnalyzer implements DocumentAnalyzer
     {
         $lines = [];
         foreach ($layout['segments'] as $segment) {
-            $text = $this->pick(array_column($segment['readings'], 'text', 'engine'));
+            $readings = array_column($segment['readings'], 'text', 'engine');
+            $text = $readings['pdf_text'] ?? $this->pick($readings);
             $lines[$segment['id']] = ['text' => $text === '' ? null : $text, 'role' => null, 'alternatives' => []];
         }
 
         return new Analysis($lines, 'ocr');
+    }
+
+    /** Nothing here can look at a picture and understand it. Positions are still measured. */
+    public function compare(string $original, string $rendered, array $lines): Comparison
+    {
+        return new Comparison;
     }
 
     /** @param array<string, string> $r */

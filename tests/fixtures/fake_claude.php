@@ -9,6 +9,9 @@ if ($mode === '401') {
     exit('{"type":"error","error":{"type":"authentication_error","message":"x"}}');
 }
 $text = json_encode(['document_kind' => 'invoice', 'currency' => 'ILS', 'lines' => [['id' => 's1', 'text' => 'رقم 5', 'role' => 'invoice_number', 'alternatives' => []], ['id' => 's99', 'text' => 'not asked for', 'role' => 'other', 'alternatives' => []]]], JSON_UNESCAPED_UNICODE);
+if (isset(json_decode((string) file_get_contents('php://input'), true)['output_config']['format']['schema']['properties']['differences'])) {
+    $text = json_encode(['differences' => [['line' => 's1', 'note' => 'الرقم مختلف', 'corrected_text' => 'رقم 6'], ['line' => null, 'note' => 'ختم ناقص', 'corrected_text' => null]]], JSON_UNESCAPED_UNICODE);
+}
 $stop = $mode === 'refusal' ? 'refusal' : ($mode === 'cut' ? 'max_tokens' : 'end_turn');
 header('Content-Type: text/event-stream');
 foreach ([

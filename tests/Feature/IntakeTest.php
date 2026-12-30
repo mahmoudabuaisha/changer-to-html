@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Document;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Process;
 use Tests\TestCase;
 
 class IntakeTest extends TestCase
@@ -21,9 +22,18 @@ class IntakeTest extends TestCase
     {
         $png = substr((string) file_get_contents(base_path('samples/images/invoice-en.png')), 0, 4000);
         $id = $this->post('/api/documents', ['file' => $this->upload('broken.png', $png)])->assertCreated()->json('id');
-        $this->getJson("/api/documents/$id")->assertJson(['status' => 'failed', 'step' => 'clean', 'error' => 'unreadable_image']);
+        $this->getJson("/api/documents/$id")->assertJson(['status' => 'failed', 'step' => 'opening', 'error' => 'unreadable_image']);
         $this->postJson("/api/documents/$id/retry")->assertOk();
         $this->postJson('/api/documents/999/retry')->assertNotFound();
+    }
+
+    public function test_heic_from_a_phone_is_accepted(): void
+    {
+        $file = storage_path('phone.heic');
+        Process::run([config('documents.python'), '-c', 'import sys;from PIL import Image;import pillow_heif;pillow_heif.register_heif_opener();Image.open(sys.argv[1]).convert("RGB").save(sys.argv[2],quality=85)', base_path('samples/images/invoice-en.png'), $file])->throw();
+        $id = $this->post('/api/documents', ['file' => $this->upload('phone.jpg', (string) file_get_contents($file))])->assertCreated()->json('id');
+        $this->getJson("/api/documents/$id")->assertJson(['status' => 'ready']);
+        $this->assertSame('heic', Document::find($id)->extension);
     }
 
     public function test_other_hosts_are_refused(): void

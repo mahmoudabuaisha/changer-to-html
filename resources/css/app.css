@@ -27,6 +27,7 @@
 @layer components {
   .btn { @apply inline-flex items-center gap-2 rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium hover:border-act; }
   .btn-main { @apply border-act bg-act text-white hover:opacity-90; }
+  .btn-small { @apply px-2 py-0.5 text-xs; }
 }
 
 /* Editor marks live outside the page renderer, so they can never reach an export. */

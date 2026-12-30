@@ -7,9 +7,11 @@ Route::prefix('api/documents')->controller(DocumentController::class)->whereNumb
     Route::get('/', 'index');
     Route::post('/', 'store');
     Route::get('{document}', 'show');
+    Route::get('{document}/status', 'status');
     Route::put('{document}', 'update');
     Route::post('{document}/retry', 'retry');
-    Route::get('{document}/image', 'image');
+    Route::get('{document}/pages/{page}/{view}', 'image')->whereNumber('page')->whereIn('view', ['raw', 'clean']);
+    Route::post('{document}/pages/{page}/corners', 'corners')->whereNumber('page');
     Route::get('{document}/pdf', 'pdf');
     Route::get('{document}/assets/{hash}', 'asset')->where('hash', '[0-9a-f]{64}');
 });

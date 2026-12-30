@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Process;
 /** Runs the Python and Node helpers. Their output can contain document text, so it is never logged. */
 class Toolbox
 {
-    private const KNOWN = ['unreadable_image', 'image_too_small'];
+    private const KNOWN = ['unreadable_image', 'image_too_small', 'unreadable_pdf', 'pdf_locked', 'too_many_pages'];
 
     /** @param list<string> $args */
     public function python(string $script, array $args): string

@@ -58,7 +58,7 @@ onUnmounted(() => { gone = true; clearTimeout(timer); removeEventListener('paste
       <h2 class="text-xl font-bold">{{ t('dropTitle') }}</h2>
       <p class="text-muted">{{ t('dropHint') }}</p>
       <button class="btn btn-main" @click="input?.click()">{{ t('choose') }}</button>
-      <input ref="input" type="file" class="hidden" accept="image/png,image/jpeg,image/webp" multiple data-test="file" @change="upload(input?.files).then(() => { input!.value = '' })">
+      <input ref="input" type="file" class="hidden" accept="application/pdf,image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif" multiple data-test="file" @change="upload(input?.files).then(() => { input!.value = '' })">
       <p class="max-w-lg text-sm text-muted">{{ t(analyzer === 'claude' ? 'modeClaude' : 'modeLocal') }}</p>
     </section>
 
@@ -74,6 +74,8 @@ onUnmounted(() => { gone = true; clearTimeout(timer); removeEventListener('paste
             <p v-if="d.status === 'failed'" class="text-sm text-bad">{{ errorText(d.error) }}</p>
             <p v-else class="text-sm text-muted" aria-live="polite">
               {{ busy(d) ? t(d.step ?? 'queued') : when(d.updated_at) }}
+              <template v-if="busy(d) && d.page && d.page_count > 1"> · {{ t('page') }} <bdi>{{ d.page }} / {{ d.page_count }}</bdi></template>
+              <template v-else-if="!busy(d) && d.page_count > 1"> · <bdi>{{ d.page_count }}</bdi> {{ t('pages') }}</template>
               <bdi v-if="d.cost_micro_usd"> · ${{ (d.cost_micro_usd / 1e6).toFixed(2) }}</bdi>
             </p>
           </div>

@@ -9,7 +9,7 @@
                               │ مهمة في الطابور
         استلام ← تصنيف ← تنظيف ← قراءة ← بناء ← فحص ذاتي
                    │         │        │        │
-              Poppler   Python/OpenCV │   Chromium (Playwright)
+              PDFium    Python/OpenCV │   Chromium (Playwright)
                                  OCR + Claude
 ```
 

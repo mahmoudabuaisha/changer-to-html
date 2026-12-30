@@ -1,0 +1,94 @@
+// Several pages, hand-placed corners and the comparison report, in the running app.
+// Usage: node tests/e2e/pages.mjs [URL] [SCREENSHOT_DIR]
+import assert from 'node:assert/strict';
+import { launch } from '../../tools/browser.mjs';
+
+const url = process.argv[2] ?? 'http://127.0.0.1:8000';
+const shots = process.argv[3];
+const browser = await launch();
+const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: shots ? 2 : 1, locale: 'ar' });
+const problems = [];
+page.on('pageerror', (e) => problems.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+const shot = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
+const step = (s) => console.log('ok', s);
+const row = (name) => page.locator('[data-test=doc]', { hasText: name });
+const images = () => page.waitForFunction(() => [...document.images].every((i) => { const r = i.getBoundingClientRect(); return r.bottom < 0 || r.top > innerHeight || (i.complete && i.naturalWidth); }));
+
+await page.goto(url);
+await page.locator('[data-test=file]').setInputFiles(['samples/files/photo-ar.jpg', 'samples/files/mixed-3-pages.pdf', 'samples/files/locked.pdf']);
+await row('photo-ar').locator('[data-test=open]').waitFor({ timeout: 90_000 });
+await shot('1-progress');
+await row('photo-ar').locator('[data-test=open]').click();
+await page.locator('.pg').first().waitFor();
+await images();
+await page.locator('[data-test=check]').waitFor();
+await shot('2-photo');
+
+const amount = page.locator('.pg [data-t]', { hasText: /^2,204\.00$/ });
+await amount.hover();
+await page.locator('[data-test=untouched]').click();
+await page.waitForFunction(() => [...document.images].some((i) => i.src.includes('/raw') && i.complete && i.naturalWidth));
+await amount.hover();
+await page.locator('[data-test=region]').waitFor();
+await shot('3-untouched');
+step('the untouched photo is shown with the word marked on it');
+
+await page.locator('[data-test=corners-open]').click();
+const handle = page.locator('[data-corner="0"]');
+await handle.waitFor();
+const from = await handle.boundingBox();
+const at = async () => [Number(await handle.getAttribute('cx')), Number(await handle.getAttribute('cy'))];
+const start = await at();
+await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+await page.mouse.down();
+await page.mouse.move(from.x + from.width / 2 + 40, from.y + from.height / 2 + 30, { steps: 4 });
+await page.mouse.up();
+const moved = await at();
+assert.ok(moved[0] > start[0] + 100 && moved[1] > start[1] + 60, `${start} -> ${moved}`);
+await page.mouse.move(from.x + from.width / 2 + 40, from.y + from.height / 2 + 30);
+await page.mouse.down();
+await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2, { steps: 4 });
+await page.mouse.up();
+await handle.press('ArrowRight');
+const back = await at();
+assert.ok(Math.abs(back[0] - start[0]) < 12 && Math.abs(back[1] - start[1]) < 12, `${start} -> ${back}`);
+await shot('4-corners');
+await page.locator('[data-test=corners-apply]').click();
+await page.locator('[data-test=working]').waitFor();
+await page.locator('[data-test=working]').waitFor({ state: 'detached', timeout: 90_000 });
+await amount.waitFor();
+assert.equal(await page.locator('[role=alert]').count(), 0);
+step('corners are dragged and the page is read again');
+
+await page.locator('header button').first().click();
+await page.locator('[role=main], main').waitFor();
+await page.getByText('محمي بكلمة مرور').waitFor({ timeout: 90_000 });
+await row('mixed-3-pages').locator('[data-test=open]').waitFor({ timeout: 90_000 });
+await shot('5-library');
+await row('mixed-3-pages').locator('[data-test=open]').click();
+await page.locator('.pg').nth(2).waitFor();
+assert.match(await page.locator('[data-test=page-number]').innerText(), /1 \/ 3/);
+await page.locator('[data-test=page-next]').click();
+await page.waitForFunction(() => /2 \/ 3/.test(document.querySelector('[data-test=page-number]').textContent));
+const tops = () => page.evaluate(() => [...document.querySelectorAll('section.overflow-auto')].map((s) => Math.round(s.scrollTop)));
+await page.waitForTimeout(200);
+const [left, right] = await tops();
+assert.ok(right > 500 && Math.abs(left - right) <= 1, `${left} ${right}`);
+assert.equal(await page.evaluate(() => document.querySelector('header').getBoundingClientRect().top), 0, 'the toolbar stays');
+step('both panes scroll together');
+await images();
+await shot('6-page-2');
+const word = page.locator('.pg').nth(1).locator('[data-t]', { hasText: /^thermometer$/ });
+await word.click();
+await page.keyboard.press('Enter'); // the keyboard starts editing too
+await page.keyboard.type('barometer');
+await page.keyboard.press('Enter');
+await page.waitForSelector('[data-test=save-state][data-state=saved]');
+await page.reload();
+await page.locator('.pg').nth(1).locator('[data-t]', { hasText: /^barometer$/ }).waitFor();
+assert.equal(await page.locator('.pg [data-t]', { hasText: /^thermometer$/ }).count(), 1, 'the same word on page 3 is untouched');
+step('pages scroll, and an edit on page 2 is saved');
+assert.deepEqual(problems, []);
+step('no console errors');
+await browser.close();

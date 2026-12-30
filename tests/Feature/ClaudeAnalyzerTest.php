@@ -68,6 +68,16 @@ class ClaudeAnalyzerTest extends TestCase
         $this->assertSame([1000, 50], [$a->inputTokens, $a->outputTokens]);
     }
 
+    public function test_comparison_sends_both_pages_and_the_text(): void
+    {
+        $c = $this->app->make(ClaudeAnalyzer::class)->compare("{$this->dir}/page.png", "{$this->dir}/sheet-1.png", ['s1' => 'رقم 5']);
+        $content = json_decode((string) file_get_contents("{$this->dir}/request.json"), true)['body']['messages'][0]['content'];
+        $this->assertSame(['image', 'image', 'text'], array_column($content, 'type'));
+        $this->assertStringContainsString('s1: رقم 5', $content[2]['text']);
+        $this->assertSame([['line' => 's1', 'note' => 'الرقم مختلف', 'corrected' => 'رقم 6'], ['line' => null, 'note' => 'ختم ناقص', 'corrected' => null]], $c->differences);
+        $this->assertSame(1000, $c->inputTokens);
+    }
+
     public function test_failures_have_clear_codes(): void
     {
         foreach (['401' => 'api_key_rejected', 'refusal' => 'api_refused', 'cut' => 'api_incomplete'] as $mode => $code) {

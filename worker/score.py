@@ -1,4 +1,4 @@
-"""Measures an exported PDF against the original image and the sample truth. Usage: score.py NAME PDF MODEL_JSON [OUT_PNG]
+"""Measures an exported PDF against the original image and the sample truth. Usage: score.py NAME PDF MODEL_JSON [OUT_PNG [PAGE]]
 
 Reports position error of each word's ink, text accuracy of the model, silent errors in values, and
 whether the words copied from the PDF equal the words in the model.
@@ -35,13 +35,14 @@ def ink_box(gray, box, k):
     return np.array([xs.min(), ys.min(), xs.max(), ys.max()]) / k
 
 
-def main(name, pdf, model_path, out=None):
+def main(name, pdf, model_path, out=None, number=1):
+    number = int(number) - 1
     truth = json.loads((ROOT / f'samples/truth/{name}.json').read_text('utf-8'))
     model = json.loads(pathlib.Path(model_path).read_text('utf-8'))
     orig = cv2.imread(str(ROOT / f'samples/images/{name}.png'))
     doc = pypdfium2.PdfDocument(pdf)
     k = orig.shape[1] / 210
-    page = doc[0].render(scale=k * 25.4 / 72).to_numpy()[:, :, :3]
+    page = doc[number].render(scale=k * 25.4 / 72).to_numpy()[:, :, :3]
     page = cv2.resize(page, (orig.shape[1], orig.shape[0]), interpolation=cv2.INTER_AREA) if page.shape != orig.shape else page
     a, b = cv2.cvtColor(orig, cv2.COLOR_BGR2GRAY), cv2.cvtColor(page, cv2.COLOR_BGR2GRAY)
 
@@ -56,7 +57,7 @@ def main(name, pdf, model_path, out=None):
     off.sort(reverse=True)
 
     lines, tokens = [], []
-    for e in model['pages'][0]['elements']:
+    for e in model['pages'][number]['elements']:
         for line in e.get('body', {}).get('lines', []):
             tokens += line['tokens']
             bx = e['box']
@@ -75,10 +76,12 @@ def main(name, pdf, model_path, out=None):
     flagged = sum(t['evidence']['review'] != 'ok' for t in tokens)
     norm = lambda s: re.sub('[\u200e\u200f\u202a-\u202e\u2066-\u2069]', '', s)
     want = Counter(t['text'] for t in tokens if re.search('[\u0620-\u064a]', t['text']))
-    readers = {'pdfium': '\n'.join(p.get_textpage().get_text_range() for p in doc), 'poppler': subprocess.run(['pdftotext', pdf, '-'], capture_output=True, text=True).stdout}
+    readers = {'pdfium': '\n'.join(p.get_textpage().get_text_range() for p in [doc[number]]), 'poppler': subprocess.run(['pdftotext', '-f', str(number + 1), '-l', str(number + 1), pdf, '-'], capture_output=True, text=True).stdout}
     copy = {r: sum((want & Counter(re.findall('[\u0620-\u064a\u064b-\u0652]+', norm(t)))).values()) for r, t in readers.items()}
     vals = [o[0] for o in off]
-    print(f'{name}: max {vals[0]:.2f} mm ({off[0][1]}), median {np.median(vals):.2f} mm, over 1 mm {sum(v > 1 for v in vals)}/{len(vals)} | text {100 * (1 - err / n):.1f}% | silent {silent} | doubtful tokens {flagged}/{len(tokens)} | Arabic words copied {copy} of {sum(want.values())}')
+    check = model['pages'][number]['selfCheck'] or {}
+    print(f"{pathlib.Path(pdf).stem} p{number + 1} [{model['pages'][number]['sourceKind']}] self-check {check.get('score')} rounds {check.get('rounds')} best {check.get('bestRound')} left {[r['text'] for r in check.get('remaining', [])]}")
+    print(f'  {name}: max {vals[0]:.2f} mm ({off[0][1]}), median {np.median(vals):.2f} mm, over 1 mm {sum(v > 1 for v in vals)}/{len(vals)} | text {100 * (1 - err / n):.1f}% | silent {silent} | doubtful tokens {flagged}/{len(tokens)} | Arabic words copied {copy} of {sum(want.values())}')
     if out:
         gap = np.full((orig.shape[0], 40, 3), 90, np.uint8)
         cv2.imwrite(out, np.hstack([orig, gap, page]))

@@ -7,3 +7,4 @@ python-bidi
 pikepdf
 pypdfium2
 pillow
+pillow-heif

@@ -116,7 +116,10 @@ export function pageHtml(page: Page, asset: AssetUrl): string {
 
 /** A complete file with nothing to load and no scripts. */
 export function standaloneHtml(doc: DocumentModel, asset: AssetUrl, fontCss: string): string {
-  const { widthMm, heightMm } = doc.pages[0];
+  // Pages may differ in size, so each size gets its own named page.
+  const sizes = new Map<string, string>();
+  for (const p of doc.pages) sizes.set(`${n(p.widthMm)}mm ${n(p.heightMm)}mm`, [sizes.get(`${n(p.widthMm)}mm ${n(p.heightMm)}mm`), `[data-page="${esc(p.id)}"]`].filter(Boolean).join(','));
+  const named = [...sizes].map(([size, pages], i) => `@page s${i}{size:${size};margin:0}${pages}{page:s${i}}`).join('');
   return `<!doctype html><html lang="${doc.language === 'en' ? 'en' : 'ar'}" dir="${doc.direction === 'rtl' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>${fontCss}
-@page{size:${n(widthMm)}mm ${n(heightMm)}mm;margin:0}html,body{margin:0;padding:0}.pg{break-after:page}.pg:last-child{break-after:auto}${PAGE_CSS}</style></head><body>${doc.pages.map((p) => pageHtml(p, asset)).join('')}</body></html>`;
+${named}html,body{margin:0;padding:0}.pg{break-after:page}.pg:last-child{break-after:auto}${PAGE_CSS}</style></head><body>${doc.pages.map((p) => pageHtml(p, asset)).join('')}</body></html>`;
 }

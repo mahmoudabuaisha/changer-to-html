@@ -16,4 +16,11 @@ interface DocumentAnalyzer
      * @param  string  $dir  folder that holds page.png and the numbered crop sheets
      */
     public function analyze(array $layout, string $dir): Analysis;
+
+    /**
+     * Looks for differences a measurement cannot see, such as wrong or missing text.
+     *
+     * @param  array<string, string>  $lines  text of each region in the rebuilt page
+     */
+    public function compare(string $original, string $rendered, array $lines): Comparison;
 }

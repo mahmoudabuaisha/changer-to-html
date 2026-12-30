@@ -1,5 +1,5 @@
 // Builds synthetic invoices (fictional data) as images, plus the truth read from the DOM.
-// Usage: node samples/src/make.mjs
+// Usage: node samples/src/make.mjs, then worker/.venv/bin/python samples/src/degrade.py
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +16,7 @@ const logo = (c) => `<svg data-logo width="22mm" height="22mm" viewBox="0 0 100 
 const n = (minor, d = 2) => { const s = (minor / 10 ** d).toFixed(d); const [a, b] = s.split('.'); return a.replace(/\B(?=(\d{3})+$)/g, ',') + '.' + b; };
 const L = (s) => `<bdi dir="ltr">${s}</bdi>`;
 const page = (o) => `<!doctype html><html dir="${o.dir}"><meta charset="utf8"><style>${css}
-*{box-sizing:border-box}body{margin:0;width:210mm;height:297mm;padding:14mm 15mm;font:11pt/1.5 '${o.font}';color:#1c2430;background:#fff}
+*{box-sizing:border-box}body{margin:0;width:210mm;height:297mm;padding:14mm 15mm;position:relative;font:11pt/1.5 '${o.font}';color:#1c2430;background:#fff}
 header{display:flex;justify-content:space-between;align-items:center;border-bottom:.6mm solid ${o.color};padding-bottom:5mm}
 h1{font-size:21pt;margin:0;color:${o.color};line-height:1.4}.co{font-weight:700;font-size:14pt}
 .meta{display:flex;justify-content:space-between;margin:8mm 0}.meta p{margin:0 0 1.5mm}
@@ -53,6 +53,7 @@ for (const [name, o] of Object.entries(docs)) {
   const p = await b.newPage({ viewport: { width: 794, height: 1123 }, deviceScaleFactor: 200 / 96 });
   await p.setContent(page(o)); await p.evaluate(() => document.fonts.ready);
   await p.screenshot({ path: path.join(root, `samples/images/${name}.png`) });
+  await p.pdf({ path: path.join(root, `samples/files/raw-${name}.pdf`), width: '210mm', height: '297mm', printBackground: true });
   const truth = await p.evaluate(() => {
     const mm = (v) => +(v * 25.4 / 96).toFixed(3), words = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let t; (t = w.nextNode());) for (const m of t.data.matchAll(/\S+/g)) {

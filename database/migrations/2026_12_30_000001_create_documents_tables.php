@@ -15,7 +15,7 @@ return new class extends Migration
             $table->string('extension', 8);
             $table->string('analyzer', 16);
             $table->string('status', 16)->default('queued')->index(); // queued | working | ready | failed
-            $table->string('step', 16)->nullable();                   // clean | read | build
+            $table->string('step', 16)->nullable();                   // opening, clean, find, read, build, check
             $table->string('error', 48)->nullable();
             $table->unsignedInteger('revision')->default(0);
             $table->longText('model')->nullable();

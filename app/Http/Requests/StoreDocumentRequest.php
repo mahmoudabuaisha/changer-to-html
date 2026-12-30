@@ -6,11 +6,13 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class StoreDocumentRequest extends FormRequest
 {
+    public const TYPES = ['application/pdf' => 'pdf', 'image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp', 'image/heic' => 'heic', 'image/heif' => 'heic'];
+
     /** @return array<string, mixed> */
     public function rules(): array
     {
         // mimetypes reads the file's content; the name and extension are ignored.
-        return ['file' => ['required', 'file', 'mimetypes:image/png,image/jpeg,image/webp', 'max:'.config('documents.max_upload_kb')]];
+        return ['file' => ['required', 'file', 'mimetypes:'.implode(',', array_keys(self::TYPES)), 'max:'.config('documents.max_upload_kb')]];
     }
 
     /** @return array<string, string> */

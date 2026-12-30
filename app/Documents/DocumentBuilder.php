@@ -10,33 +10,36 @@ final class DocumentBuilder
 
     private int $next = 0;
 
+    private string $scope = '';
+
     public function __construct(private readonly Toolbox $tools) {}
 
     /**
      * @param  array<string, mixed>  $layout
-     * @param  array{originalImage: string, fileHash: string}  $source
-     * @return array<string, mixed>
+     * @param  array{originalImage: string, cleanImage: string, fileHash: string, pageIndex: int}  $source
+     * @param  array{kind: string, corners: ?list<array{float, float}>, chosenBy: string, matrix: list<float>}  $clean
+     * @param  array{code: string, minorDigits: int, display: string}|null  $currency
+     * @param  string  $scope  put into every id, so a page converted again never reuses an id
      */
-    public function build(array $layout, Analysis $analysis, string $id, string $title, array $source): array
+    public function page(array $layout, Analysis $analysis, int $n, array $source, array $clean, ?array $currency, string $scope): BuiltPage
     {
-        $this->next = 0;
-        $all = implode(' ', array_filter(array_column($analysis->lines, 'text')));
-        $currency = ValueParser::currency($all, $analysis->currency);
-        $arabic = preg_match_all('/\p{Arabic}/u', $all);
-        $latin = preg_match_all('/[A-Za-z]/', $all);
+        [$this->next, $this->scope] = [0, $scope];
+        [$arabic, $latin] = self::letters(implode(' ', array_filter(array_column($analysis->lines, 'text'))));
         $direction = $arabic * 2 >= $latin ? 'rtl' : 'ltr';
 
         $lines = [];
         foreach ($layout['segments'] as $s) {
             $read = $analysis->lines[$s['id']];
-            $text = $read['text'] ?? '[؟]';
+            // A verified text layer is exact, so it wins over any reading of the picture.
+            $printed = array_column($s['readings'], 'text', 'engine')['pdf_text'] ?? null;
+            $text = $printed ?? $read['text'] ?? '[؟]';
             $dir = Words::hasArabic($text) || ! Words::hasLatin($text) ? $direction : 'ltr';
             if ($direction === 'ltr' && Words::hasArabic($text) && ! Words::hasLatin($text)) {
                 $dir = 'rtl';
             }
             $lines[$s['id']] = ['id' => $s['id'], 'direction' => $dir, 'ink' => $s['ink'], 'coverage' => $s['coverage'], 'tokens' => $this->tokens($text, $dir, $s, $read, $analysis->source, $currency)];
         }
-        $fit = json_decode($this->tools->node('fit.mjs', ['lines' => array_values($lines)]), true, 64, JSON_THROW_ON_ERROR);
+        $fit = $lines === [] ? ['family' => 'Cairo', 'lines' => []] : json_decode($this->tools->node('fit.mjs', ['lines' => array_values($lines)]), true, 64, JSON_THROW_ON_ERROR);
 
         $scale = $layout['page']['widthPx'] / $layout['page']['widthMm'];
         $elements = [];
@@ -77,24 +80,94 @@ final class DocumentBuilder
             $elements[] = $this->element('text', $box, $l['px'], 2) + ['body' => $this->body([$l], $box, $side, $fit['family'], $scale)];
         }
 
-        $hash = self::contentHash([['elements' => $elements]]);
         $page = $layout['page'];
+        $k = [$page['widthMm'] / $page['widthPx'], $page['heightMm'] / $page['heightPx'], 1];
 
-        return [
-            'schemaVersion' => 1, 'id' => $id, 'revision' => 1, 'title' => $title,
-            'language' => $arabic && $latin > $arabic / 4 ? 'mixed' : ($arabic ? 'ar' : 'en'), 'direction' => $direction,
-            'currency' => $currency, 'recalculation' => 'on', 'contentHash' => $hash, 'convertedContentHash' => $hash,
-            'fontSubstitutions' => [['original' => 'unknown', 'used' => $fit['family']]],
-            'pages' => [[
-                'id' => 'pg_1', 'widthMm' => $page['widthMm'], 'heightMm' => $page['heightMm'],
-                'orientation' => $page['heightMm'] >= $page['widthMm'] ? 'portrait' : 'landscape', 'direction' => $direction,
-                'sourceKind' => 'scan', 'documentKind' => $analysis->documentKind, 'renderMode' => 'clean', 'renderModeChosenBy' => 'auto',
-                'background' => ['color' => $page['color'], 'asset' => null],
-                'source' => ['fileHash' => $source['fileHash'], 'pageIndex' => 0, 'originalImage' => $source['originalImage'], 'cleanImage' => $source['originalImage'], 'corners' => null, 'cornersChosenBy' => 'auto', 'homography' => null],
-                'selfCheck' => null, 'elements' => $elements,
-            ]],
-            'formulas' => [],
-        ];
+        return new BuiltPage([
+            'id' => 'pg_'.trim($scope, 'x'), 'widthMm' => $page['widthMm'], 'heightMm' => $page['heightMm'],
+            'orientation' => $page['heightMm'] >= $page['widthMm'] ? 'portrait' : 'landscape', 'direction' => $direction,
+            'sourceKind' => $clean['kind'], 'documentKind' => $analysis->documentKind, 'renderMode' => 'clean', 'renderModeChosenBy' => 'auto',
+            'background' => ['color' => $page['color'], 'asset' => null],
+            'source' => $source + ['corners' => $clean['corners'], 'cornersChosenBy' => $clean['chosenBy'], 'homography' => array_map(fn (float $v, int $i): float => round($v * $k[intdiv($i, 3)], 12), $clean['matrix'], array_keys($clean['matrix']))],
+            'selfCheck' => null, 'elements' => $elements,
+        ], $this->placed($elements, $lines, $layout));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $pages
+     * @param  array{code: string, minorDigits: int, display: string}|null  $currency
+     * @param  list<array{fonts: list<string>}>  $infos
+     * @return array<string, mixed>
+     */
+    public function document(array $pages, ?array $currency, string $id, string $title, array $infos): array
+    {
+        return $this->sealed([
+            'schemaVersion' => 1, 'id' => $id, 'revision' => 1, 'title' => $title, 'language' => 'ar', 'direction' => 'rtl',
+            'currency' => $currency, 'recalculation' => 'on', 'contentHash' => '', 'convertedContentHash' => '', 'fontSubstitutions' => [], 'pages' => $pages, 'formulas' => [],
+        ], $infos);
+    }
+
+    /**
+     * Fills in what depends on all pages together.
+     *
+     * @param  array<string, mixed>  $model
+     * @param  list<array{fonts: list<string>}>  $infos
+     * @return array<string, mixed>
+     */
+    public function sealed(array $model, array $infos): array
+    {
+        $text = '';
+        $fonts = [];
+        foreach ($model['pages'] as $i => $page) {
+            $used = null;
+            foreach ($page['elements'] as $e) {
+                foreach ($e['body']['lines'] ?? [] as $line) {
+                    $used ??= $e['body']['style']['fontFamily'];
+                    $text .= implode(' ', array_column($line['tokens'], 'text')).' ';
+                }
+            }
+            foreach ($used === null ? [] : ($infos[$i]['fonts'] ?: ['unknown']) as $original) {
+                if (! str_starts_with(strtolower(str_replace([' ', '-'], '', $original)), strtolower(str_replace(' ', '', $used)))) {
+                    $fonts["$original|$used"] = ['original' => $original, 'used' => $used];
+                }
+            }
+        }
+        [$arabic, $latin] = self::letters($text);
+        $hash = self::contentHash($model['pages']);
+
+        return ['language' => $arabic && $latin > $arabic / 4 ? 'mixed' : ($arabic ? 'ar' : 'en'), 'direction' => $arabic * 2 >= $latin ? 'rtl' : 'ltr', 'contentHash' => $hash, 'convertedContentHash' => $hash, 'fontSubstitutions' => array_values($fonts)] + $model;
+    }
+
+    /** @return array{int, int} */
+    private static function letters(string $text): array
+    {
+        return [(int) preg_match_all('/\p{Arabic}/u', $text), (int) preg_match_all('/[A-Za-z]/', $text)];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $elements
+     * @param  array<string, array<string, mixed>>  $lines
+     * @param  array<string, mixed>  $layout
+     * @return array<string, array{element: string, line: int, px: list<float>, text: string}>
+     */
+    private function placed(array $elements, array $lines, array $layout): array
+    {
+        $where = [];
+        foreach ($elements as $e) {
+            foreach ($e['body']['lines'] ?? [] as $i => $line) {
+                $where[$line['tokens'][0]['id'] ?? ''] = [$e['id'], $i];
+            }
+        }
+        $out = [];
+        foreach ($layout['segments'] as $s) {
+            $tokens = $lines[$s['id']]['tokens'];
+            if ($at = $where[$tokens[0]['id'] ?? '-'] ?? null) {
+                $text = trim(implode('', array_map(fn (array $t): string => $t['text'].($t['spaceAfter'] ? ' ' : ''), $tokens)));
+                $out[$s['id']] = ['element' => $at[0], 'line' => $at[1], 'px' => $s['inkPx'], 'text' => $text];
+            }
+        }
+
+        return $out;
     }
 
     /** @param list<array<string, mixed>> $pages */
@@ -278,14 +351,16 @@ final class DocumentBuilder
      * @param  array<string, mixed>|null  $value
      * @param  array<string, array{engine: string, text: string, confidence: float}>  $readings
      * @param  array<string, list<string>>  $left  words of each engine not yet used, so a repeated word needs repeated evidence
-     * @param  array{text: ?string, role: ?string, alternatives: list<string>}  $read
+     * @param  array{text: ?string, role: ?string, alternatives: list<string>, was?: string}  $read
      * @return array<string, mixed>
      */
     private function evidence(string $piece, string $kind, ?array $value, array $readings, array &$left, array $read, string $source): array
     {
         $want = array_map(Words::key(...), Words::split($piece));
         $seen = [];
-        $rows = $source === 'vision' ? [['source' => 'vision', 'text' => $piece, 'confidence' => null]] : [];
+        $all = array_map(Words::key(...), Words::split($read['text'] ?? ''));
+        $vision = $source === 'vision' && array_diff($want, $all) === [];
+        $rows = $source === 'vision' ? [['source' => 'vision', 'text' => $vision ? $piece : null, 'confidence' => null]] : [];
         $alternatives = $read['alternatives'];
         foreach ($readings as $engine => $r) {
             $words = array_map(Words::key(...), $left[$engine]);
@@ -295,12 +370,17 @@ final class DocumentBuilder
             }
             $words = array_values($words);
             $seen[$engine] = $match;
-            $rows[] = ['source' => 'ocr', 'text' => $match ? $piece : (count(Words::split($r['text'])) === 1 ? $words[0] ?? null : null), 'confidence' => $r['confidence']];
+            $rows[] = ['source' => $engine === 'pdf_text' ? 'pdf_text' : 'ocr', 'text' => $match ? $piece : (count(Words::split($r['text'])) === 1 ? $words[0] ?? null : null), 'confidence' => $r['confidence']];
             if (! $match && count(Words::split($r['text'])) === 1 && isset($words[0]) && count($want) === 1 && $words[0] !== '') {
                 $alternatives[] = $words[0];
             }
         }
-        $votes = (int) $seen['tesseract'] + (int) ($seen['paddle'] || $seen['paddle_words']) + (int) ($source === 'vision');
+        $printed = $seen['pdf_text'] ?? false;
+        $votes = $printed ? ($source === 'vision' && ! $vision ? 1 : 2 + (int) $vision)
+            : (int) ($seen['tesseract'] ?? false) + (int) (($seen['paddle'] ?? false) || ($seen['paddle_words'] ?? false)) + (int) $vision;
+        if (isset($read['was']) && array_diff($want, array_map(Words::key(...), Words::split($read['was']))) !== []) {
+            $votes = min($votes, 1); // the self-check changed this word after the first reading
+        }
         $ambiguous = ($value['type'] ?? '') === 'date' && $value['iso'] === null;
         $review = $kind === 'placeholder' ? 'unreadable' : ($votes >= 2 && ! $ambiguous ? 'ok' : 'doubtful');
 
@@ -333,6 +413,6 @@ final class DocumentBuilder
 
     private function id(string $prefix): string
     {
-        return $prefix.'_'.(++$this->next);
+        return $prefix.'_'.$this->scope.(++$this->next);
     }
 }

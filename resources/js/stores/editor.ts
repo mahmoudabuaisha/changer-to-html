@@ -31,9 +31,13 @@ export const useEditor = defineStore('editor', () => {
     }
     return map;
   });
+  const pageCount = computed(() => model.value?.pages.length ?? 0);
+  /** Page numbers count from 1. The page of the selected item, otherwise the one in view. */
+  const pageNumber = (p: Page): number => (model.value?.pages.indexOf(p) ?? -1) + 1;
+  const cleanImage = (p: Page): string => api.image(id.value, pageNumber(p), 'clean', p.source.cleanImage);
   const current = computed(() => (selected.value ? index.value.get(selected.value) ?? null : null));
   const doubts = computed(() => [...index.value.values()].filter((f) => f.token.evidence.review === 'doubtful' || f.token.evidence.review === 'unreadable')
-    .sort((a, b) => a.element.box.y - b.element.box.y || a.element.box.x - b.element.box.x).map((f) => f.token.id));
+    .sort((a, b) => pageNumber(a.page) - pageNumber(b.page) || a.element.box.y - b.element.box.y || a.element.box.x - b.element.box.x).map((f) => f.token.id));
   const overflows = computed(() => [...new Set([...index.value.values()].filter((f) => f.element.body.fit.overflow).map((f) => f.element.id))]);
 
   function load(docId: number, m: DocumentModel): void {
@@ -121,5 +125,5 @@ export const useEditor = defineStore('editor', () => {
     if ((saveState.value as SaveState) === 'unsaved') await save();
   }
 
-  return { id, model, selected, saveState, error, revision, index, current, doubts, overflows, past, future, load, setText, accept, chooseDate, undo, redo, nextDoubt, save };
+  return { id, model, selected, saveState, error, revision, index, current, doubts, overflows, pageCount, pageNumber, cleanImage, past, future, load, setText, accept, chooseDate, undo, redo, nextDoubt, save };
 });

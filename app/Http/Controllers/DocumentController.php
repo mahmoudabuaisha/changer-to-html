@@ -6,6 +6,7 @@ use App\Documents\DocumentAnalyzer;
 use App\Documents\DocumentBuilder;
 use App\Documents\ModelValidator;
 use App\Documents\Toolbox;
+use App\Http\Requests\CornersRequest;
 use App\Http\Requests\StoreDocumentRequest;
 use App\Jobs\ConvertDocument;
 use App\Models\Document;
@@ -35,7 +36,7 @@ class DocumentController extends Controller
             $doc = Document::create([
                 'title' => mb_substr(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME) ?: 'document', 0, 120),
                 'file_hash' => $hash, 'analyzer' => $analyzer->name(),
-                'extension' => ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'][$file->getMimeType()],
+                'extension' => StoreDocumentRequest::TYPES[$file->getMimeType()],
             ]);
             File::ensureDirectoryExists($doc->dir());
             $file->move($doc->dir(), basename($doc->originalPath()));
@@ -48,6 +49,11 @@ class DocumentController extends Controller
     public function show(Document $document): JsonResponse
     {
         return response()->json($this->summary($document) + ['model' => $document->model === null ? null : json_decode($document->model)]);
+    }
+
+    public function status(Document $document): JsonResponse
+    {
+        return response()->json($this->summary($document));
     }
 
     public function update(Request $request, Document $document, ModelValidator $validator): JsonResponse
@@ -110,18 +116,37 @@ class DocumentController extends Controller
         return response()->json($this->summary($document));
     }
 
-    public function image(Document $document): BinaryFileResponse
+    public function image(Document $document, int $page, string $view): BinaryFileResponse
     {
-        abort_unless(is_file($document->dir('page.png')), 404);
+        $file = $document->pageDir($page).($view === 'raw' ? '/raw.png' : '/page.png');
+        abort_unless(is_file($file), 404);
 
-        return response()->file($document->dir('page.png'), ['Content-Type' => 'image/png']);
+        return response()->file($file, ['Content-Type' => 'image/png', 'Cache-Control' => 'private, no-cache']);
+    }
+
+    /** Straightens one page again from the corners the user placed. Edits on that page are replaced. */
+    public function corners(CornersRequest $request, Document $document, int $page): JsonResponse
+    {
+        abort_unless(is_file($document->pageDir($page).'/raw.png'), 404);
+        // Only one request can claim the document, so two conversions never run on it together.
+        $claimed = Document::whereKey($document->id)->where(['status' => 'ready', 'revision' => $request->integer('revision')])->update(['status' => 'queued', 'error' => null, 'page' => $page]);
+        abort_unless($claimed === 1, 409, 'stale_revision');
+        $next = $document->nextDir($page);
+        File::deleteDirectory($next);
+        File::ensureDirectoryExists($next);
+        File::copy($document->pageDir($page).'/raw.png', "$next/raw.png");
+        File::put("$next/corners.json", json_encode($request->validated('corners')));
+        ConvertDocument::dispatch($document->id, $page);
+
+        return response()->json($this->summary($document->refresh()), 202);
     }
 
     public function asset(Document $document, string $hash): BinaryFileResponse
     {
-        abort_unless(is_file($document->dir("$hash.png")), 404);
+        $file = $this->assetFile($document, $hash);
+        abort_if($file === null, 404);
 
-        return response()->file($document->dir("$hash.png"), ['Content-Type' => 'image/png', 'Cache-Control' => 'private, max-age=31536000, immutable']);
+        return response()->file($file, ['Content-Type' => 'image/png', 'Cache-Control' => 'private, max-age=31536000, immutable']);
     }
 
     public function pdf(Document $document, Toolbox $tools): BinaryFileResponse
@@ -132,7 +157,7 @@ class DocumentController extends Controller
         foreach ($model['pages'] as $page) {
             foreach ($page['elements'] as $e) {
                 if (isset($e['asset'])) {
-                    $assets[$e['asset']] = $document->dir(substr($e['asset'], 7).'.png');
+                    $assets[$e['asset']] = $this->assetFile($document, substr($e['asset'], 7)) ?? abort(500, 'helper_failed');
                 }
             }
         }
@@ -148,10 +173,15 @@ class DocumentController extends Controller
         return response()->download($final, "{$document->title}.pdf")->deleteFileAfterSend();
     }
 
+    private function assetFile(Document $d, string $hash): ?string
+    {
+        return File::glob($d->dir("pages/*/$hash.png"))[0] ?? null;
+    }
+
     /** @return array<string, mixed> */
     private function summary(Document $d): array
     {
-        return $d->only(['id', 'title', 'analyzer', 'status', 'step', 'error', 'revision', 'cost_micro_usd']) + ['updated_at' => $d->updated_at->toIso8601String()];
+        return $d->only(['id', 'title', 'analyzer', 'status', 'step', 'error', 'revision', 'cost_micro_usd', 'page', 'page_count']) + ['updated_at' => $d->updated_at->toIso8601String()];
     }
 
     /**

@@ -1,6 +1,6 @@
 """Finds the structure of a clean page image: fills, rules, tables, pictures and text segments.
 
-Usage: analyze.py IMAGE OUT_DIR   ->  OUT_DIR/layout.json, pictures and numbered crop sheets
+Usage: analyze.py IMAGE OUT_DIR [WIDTH_MM HEIGHT_MM [PDF PAGE]]   ->  OUT_DIR/layout.json, pictures and numbered crop sheets
 All output geometry is in millimetres. Text is only read here, never interpreted.
 """
 import hashlib
@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 import ocr
+import pdf_layer
 
 A4 = (210.0, 297.0)
 
@@ -46,10 +47,10 @@ def merge(vals, tol):
 
 
 class Page:
-    def __init__(self, img):
+    def __init__(self, img, size=None):
         self.img = img
         self.h, self.w = img.shape[:2]
-        self.wmm, self.hmm = page_size(self.w, self.h)
+        self.wmm, self.hmm = size or page_size(self.w, self.h)
         self.k = self.w / self.wmm  # pixels per mm
         self.gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         small = img[::4, ::4].reshape(-1, 3)
@@ -118,18 +119,36 @@ def find_tables(p, hm, vm):
         hs = [c for c in comps(hm[y:y + h, x:x + w])]
         vs = [c for c in comps(vm[y:y + h, x:x + w])]
         # A real border runs through the table; aligned digits only imitate a short one.
-        hs, vs = [c for c in hs if c[2] > .4 * w], [c for c in vs if c[3] > .4 * h]
+        # Crisp borders can break where they cross, so pieces on one line count together.
+        def solid(cs, pos, size, full):
+            return [c for c in cs if c[size] > .4 * full or sum(o[size] for o in cs if abs(o[pos] + o[5 - size] / 2 - c[pos] - c[5 - size] / 2) <= 3) > .8 * full]
+
+        hs, vs = solid(hs, 1, 2, w), solid(vs, 0, 3, h)
         if len(hs) < 2 or len(vs) < 2:
             continue
         ys = merge([y + c[1] + c[3] / 2 for c in hs], p.px(1))
         xs = merge([x + c[0] + c[2] / 2 for c in vs], p.px(1))
         if len(ys) < 2 or len(xs) < 2:
             continue
-        hb = max(hs, key=lambda c: c[2])
-        st = stroke(p, (x + hb[0], y + hb[1], hb[2], hb[3]), True)
+        # The typical line, because one beside a dark header picks up some of its colour.
+        each = [stroke(p, (x + c[0], y + c[1], c[2], c[3]), True) for c in hs] + [stroke(p, (x + c[0], y + c[1], c[2], c[3]), False) for c in vs]
+        each.sort(key=lambda s: sum(int(s['color'][i:i + 2], 16) for i in (1, 3, 5)))
+        st = each[len(each) // 2]
         tables.append({'xs': xs, 'ys': ys, 'stroke': st})
         used.append((x, y, w, h))
     return tables, used
+
+
+def without_letters(p, vm, used):
+    """The stem of a large I or an alef is as straight as a rule, but it has letters right beside it."""
+    dark = np.abs(p.img.astype(np.int16) - p.bg).max(2) > 60
+    for x, y, w, h, _ in comps(vm):
+        if h > p.px(12) or any(u[0] - 4 <= x <= u[0] + u[2] + 4 and u[1] - 4 <= y <= u[1] + u[3] + 4 for u in used):
+            continue
+        near = p.px(1.6)
+        left, right = dark[y:y + h, max(0, x - near):max(0, x - 3)], dark[y:y + h, x + w + 3:x + w + near]
+        if left.sum() + right.sum() > .15 * h * near:
+            vm[y:y + h, x:x + w] = 0
 
 
 def segments(p, ink, regions):
@@ -220,16 +239,17 @@ def sheets(p, segs, out):
     return files
 
 
-def run(src, out):
+def run(src, out, size=None, pdf=None):
     out.mkdir(parents=True, exist_ok=True)
     img = cv2.imread(str(src), cv2.IMREAD_COLOR)
     if img is None:
         raise SystemExit('unreadable_image')
     if max(img.shape[:2]) < 900:
         raise SystemExit('image_too_small')
-    p = Page(img)
+    p = Page(img, size)
     hm, vm = p.rules()
     tables, used = find_tables(p, hm, vm)
+    without_letters(p, vm, used)
     fillmask = p.fills()
     rulemask = cv2.dilate(cv2.bitwise_or(hm, vm), np.ones((5, 5), np.uint8))
 
@@ -270,6 +290,12 @@ def run(src, out):
                 fill = None if np.abs(bg - p.bg).max() < 6 else hexcolor(bg)
                 t['cells'].append({'r': r, 'c': c, 'fill': fill})
                 regions.append({'px': box, 'cell': [ti, r, c], 'fill': bg})
+        for r in range(len(t['ys']) - 1):  # one row, one shade, even when the light was not
+            row = [c for c in t['cells'] if c['r'] == r and c['fill']]
+            shades = np.array([[int(c['fill'][i:i + 2], 16) for i in (5, 3, 1)] for c in row])
+            if len(row) == len(t['xs']) - 1 and np.ptp(shades, axis=0).max() < 16:
+                for c in row:
+                    c['fill'] = hexcolor(np.median(shades, axis=0))
         page_free[int(t['ys'][0]) - 4:int(t['ys'][-1]) + 5, int(t['xs'][0]) - 4:int(t['xs'][-1]) + 5] = 0
     for b in pictures + panels:
         x, y, w, h = b['px']
@@ -297,18 +323,28 @@ def run(src, out):
 
     if segs:
         read(segs[0])  # loads the model once before the threads start
+    layer = method = None
+    if pdf and segs:
+        layer = pdf_layer.Layer(pdf[0], pdf[1], p.w, p.h)
+        method = pdf_layer.choose(layer, [s['px'] for s in segs], lambda i: [r[0] for r in read(segs[i])])
+
+    def read_any(s):
+        text = method(s['px']) if method else ''
+        if text:
+            return [{'engine': 'pdf_text', 'text': text, 'confidence': 1}], layer.visual(s['px'])
+        t, d, dw = read(s)
+        return [{'engine': e, 'text': r[0], 'confidence': round(r[1], 3)} for e, r in (('tesseract', t), ('paddle', d), ('paddle_words', dw))], t[2]
+
     with ThreadPoolExecutor(4) as ex:
-        reads = list(ex.map(read, segs))
+        reads = list(ex.map(read_any, segs))
     result = []
-    for s, (t, d, dw) in zip(segs, reads):
+    for s, (readings, visual) in zip(segs, reads):
         x, y, w, h = s['px']
         roi = p.img[y:y + h, x:x + w].reshape(-1, 3).astype(np.float32)
         dist = np.abs(roi - s['bg']).max(1)
-        strong = roi[dist >= np.percentile(dist, 97)]
+        strong = roi[dist >= np.percentile(dist, 99)]
         cover = float(np.clip(dist / max(np.percentile(dist, 98), 1), 0, 1).mean())
-        result.append({'id': s['id'], 'ink': p.mm(x, y, w, h), 'inkPx': [x, y, w, h], 'cell': s['cell'], 'color': hexcolor(np.median(strong, axis=0)), 'coverage': round(cover, 4), 'visual': t[2],
-                       'readings': [{'engine': 'tesseract', 'text': t[0], 'confidence': round(t[1], 3)}, {'engine': 'paddle', 'text': d[0], 'confidence': round(d[1], 3)},
-                                    {'engine': 'paddle_words', 'text': dw[0], 'confidence': round(dw[1], 3)}]})
+        result.append({'id': s['id'], 'ink': p.mm(x, y, w, h), 'inkPx': [x, y, w, h], 'cell': s['cell'], 'color': hexcolor(np.median(strong, axis=0)), 'coverage': round(cover, 4), 'visual': visual, 'readings': readings})
 
     rules = []
     for m, hor in ((hm, True), (vm, False)):
@@ -333,11 +369,12 @@ def run(src, out):
     layout = {
         'page': {'widthMm': p.wmm, 'heightMm': p.hmm, 'widthPx': p.w, 'heightPx': p.h, 'color': hexcolor(p.bg)},
         'panels': [{'box': p.mm(*b['px']), 'px': list(b['px']), 'color': b['color']} for b in panels],
-        'rules': rules, 'pictures': pics, 'segments': result, 'sheets': sheets(p, segs, out),
+        'textLayer': None if pdf is None else ('trusted' if method else 'broken'), 'rules': rules, 'pictures': pics, 'segments': result, 'sheets': sheets(p, segs, out),
         'tables': [{'xs': [round(v / p.k, 3) for v in t['xs']], 'ys': [round(v / p.k, 3) for v in t['ys']], 'stroke': t['stroke'], 'cells': t['cells']} for t in tables]}
     (out / 'layout.json').write_text(json.dumps(layout, ensure_ascii=False), 'utf-8')
     return layout
 
 
 if __name__ == '__main__':
-    run(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]))
+    a = sys.argv[1:]
+    run(pathlib.Path(a[0]), pathlib.Path(a[1]), (float(a[2]), float(a[3])) if len(a) > 3 else None, (a[4], int(a[5])) if len(a) > 5 else None)

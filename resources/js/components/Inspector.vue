@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { api } from '../api.ts';
 import { t } from '../i18n.ts';
 import { useEditor } from '../stores/editor.ts';
 
@@ -20,8 +19,10 @@ const crop = computed(() => {
   return `${q[0][0] - pad * 2} ${q[0][1] - pad} ${q[1][0] - q[0][0] + pad * 4} ${q[2][1] - q[0][1] + pad * 2}`;
 });
 watch(token, (v) => { text.value = v?.text ?? ''; }, { immediate: true });
+const src = computed(() => (store.current ? store.cleanImage(store.current.page) : null));
 const img = new Image();
-watch(() => store.id, () => { img.onload = () => { pageSize.value = [img.naturalWidth, img.naturalHeight]; }; img.src = api.image(store.id); }, { immediate: true });
+img.onload = () => { pageSize.value = [img.naturalWidth, img.naturalHeight]; };
+watch(src, (v) => { if (v) img.src = v; }, { immediate: true });
 </script>
 
 <template>
@@ -33,7 +34,7 @@ watch(() => store.id, () => { img.onload = () => { pageSize.value = [img.natural
     <template v-else>
       <figure v-if="crop">
         <figcaption class="mb-1 text-sm text-muted">{{ t('original') }}</figcaption>
-        <svg :viewBox="crop" class="h-20 w-full rounded border border-line bg-white" direction="ltr"><image :href="api.image(store.id)" :width="pageSize[0]" :height="pageSize[1]" /></svg>
+        <svg :viewBox="crop" class="h-20 w-full rounded border border-line bg-white" direction="ltr"><image :href="src!" :width="pageSize[0]" :height="pageSize[1]" /></svg>
       </figure>
       <form class="flex flex-col gap-2" @submit.prevent="store.setText(token.id, text)">
         <label class="text-sm text-muted" for="token-text">{{ t('text') }}</label>
@@ -58,5 +59,6 @@ watch(() => store.id, () => { img.onload = () => { pageSize.value = [img.natural
       <p v-if="fit?.overflow" role="alert" class="rounded-md bg-bad-soft p-3 text-sm text-bad" data-test="overflow">{{ t('overflow') }}</p>
       <p v-else-if="fit && fit.scale < 1" class="text-sm text-muted">{{ t('shrunk') }} <bdi>{{ Math.round(fit.scale * 100) }}%</bdi></p>
     </template>
+    <slot />
   </aside>
 </template>
