@@ -2,11 +2,14 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
 import { api, ApiError } from '../api.ts';
 import { relayout } from '../render/relayout.ts';
+import { naturalWidth } from '../render/measure.ts';
+import * as items from '../logic/elements.ts';
+import { Refusal } from '../logic/rows.ts';
 import { check, type Finding } from '../logic/findings.ts';
 import { link } from '../logic/link.ts';
 import { compute, doubted, edit, recalculate, setOverride, wordsAround } from '../logic/recalc.ts';
 import { Sheet } from '../logic/formulas.ts';
-import type { CellElement, DocumentModel, Formula, Page, TextElement, Token } from '../render/types.ts';
+import type { CellElement, DocumentModel, Element, Formula, Page, TextElement, Token } from '../render/types.ts';
 
 export interface Found { token: Token; element: TextElement | CellElement; page: Page }
 type SaveState = 'saved' | 'unsaved' | 'saving' | 'saveFailed';
@@ -19,11 +22,14 @@ export const useEditor = defineStore('editor', () => {
   const past = shallowRef<DocumentModel[]>([]);
   const future = shallowRef<DocumentModel[]>([]);
   const selected = ref<string | null>(null);
+  /** An item chosen as a whole. A chosen word stands for the text it belongs to. */
+  const picked = ref<string | null>(null);
   const saveState = ref<SaveState>('saved');
   const error = ref<string | null>(null);
   const flashed = ref<string[]>([]);
   const corrected = ref<string | null>(null);
   const reviewing = ref(false);
+  let nudged: { id: string; at: number } | null = null;
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | null = null;
@@ -43,6 +49,7 @@ export const useEditor = defineStore('editor', () => {
   const pageNumber = (p: Page): number => (model.value?.pages.indexOf(p) ?? -1) + 1;
   const cleanImage = (p: Page): string => api.image(id.value, pageNumber(p), 'clean', p.source.cleanImage);
   const current = computed(() => (selected.value ? index.value.get(selected.value) ?? null : null));
+  const target = computed<{ page: Page; element: Element } | null>(() => current.value ?? (model.value ? items.find(model.value, picked.value) : null));
   const doubts = computed(() => [...index.value.values()].filter((f) => f.token.evidence.review === 'doubtful' || f.token.evidence.review === 'unreadable')
     .sort((a, b) => pageNumber(a.page) - pageNumber(b.page) || a.element.box.y - b.element.box.y || a.element.box.x - b.element.box.x).map((f) => f.token.id));
   const overflows = computed(() => [...new Set([...index.value.values()].filter((f) => f.element.body.fit.overflow).map((f) => f.element.id))]);
@@ -60,7 +67,7 @@ export const useEditor = defineStore('editor', () => {
     clearTimeout(timer);
     flashed.value = []; corrected.value = null; reviewing.value = false;
     // Documents converted before formulas existed are linked here. Their text does not change.
-    id.value = docId; model.value = m.formulas.length ? m : link(m); past.value = []; future.value = []; selected.value = null; saveState.value = 'saved'; error.value = null;
+    id.value = docId; model.value = m.formulas.length ? m : link(m); past.value = []; future.value = []; selected.value = null; picked.value = null; nudged = null; saveState.value = 'saved'; error.value = null;
   }
 
   function commit(next: DocumentModel): void {
@@ -69,6 +76,7 @@ export const useEditor = defineStore('editor', () => {
     replace(next);
   }
   function replace(next: DocumentModel): void {
+    nudged = null;
     model.value = next;
     corrected.value = null;
     saveState.value = 'unsaved';
@@ -77,13 +85,17 @@ export const useEditor = defineStore('editor', () => {
   }
 
   /** One undo step. `touched` are the fields that changed by themselves; they light up for a moment. */
-  function apply(next: DocumentModel, touched: string[] = []): void {
+  function apply(next: DocumentModel, touched: string[] = [], reading = false): void {
     if (next === model.value || !model.value) return;
-    adopt(relayout(model.value, next), touched);
+    adopt(relayout(model.value, next), touched, reading);
   }
-  /** Takes a model that is already laid out, such as a preview the user agreed to. */
-  function adopt(next: DocumentModel, touched: string[]): void {
-    commit(next);
+  /**
+   * Takes a model that is already laid out, such as a preview the user agreed to.
+   * `reading` means the text now says what the paper says, so the content did not change.
+   */
+  function adopt(next: DocumentModel, touched: string[], reading = false): void {
+    const other = !reading && !next.contentChanged && model.value !== null && items.saysOther(model.value, next);
+    commit(other ? { ...next, contentChanged: true } : next);
     clearTimeout(flashTimer);
     flashed.value = touched;
     if (touched.length) flashTimer = setTimeout(() => { flashed.value = []; }, 2500);
@@ -103,7 +115,7 @@ export const useEditor = defineStore('editor', () => {
     const text = raw.replace(/\s+/g, ' ').trim();
     if (!model.value || text === '' || text === index.value.get(tokenId)?.token.text) return;
     const r = edit(model.value, tokenId, text);
-    apply(r.model, r.changed);
+    apply(r.model, r.changed, r.reading);
     corrected.value = r.reading && recalculate(r.model, [tokenId]).changed.length ? tokenId : null;
   }
   /** After a reading was corrected the totals stay as printed, unless the user asks for them. */
@@ -136,6 +148,63 @@ export const useEditor = defineStore('editor', () => {
   const showIgnored = (): void => { if (model.value) apply({ ...model.value, ignoredFindings: [] }); };
   const setRecalculation = (on: boolean): void => { if (model.value) apply({ ...model.value, recalculation: on ? 'on' : 'off' }); };
 
+  /** Runs a change to the chosen item. What cannot be done is explained instead. */
+  function onItem(to: (m: DocumentModel, id: string) => DocumentModel): void {
+    const id = target.value?.element.id;
+    if (!model.value || !id) return;
+    error.value = null;
+    try { apply(to(model.value, id)); } catch (e) { error.value = e instanceof Refusal ? e.message : 'unexpected'; }
+  }
+  const pick = (id: string | null): void => { selected.value = null; picked.value = id; };
+  const restyle = (look: items.Look): void => onItem((m, id) => items.restyle(m, id, look));
+  const resize = (w: number, h: number): void => onItem((m, id) => items.resize(m, id, w, h));
+  const moveBy = (dx: number, dy: number): void => onItem((m, id) => items.moveBy(m, id, dx, dy));
+  const lock = (on: boolean): void => onItem((m, id) => items.lock(m, id, on));
+  const toggleTick = (): void => onItem(items.toggleTick);
+  /** Steps that follow each other quickly are one undo step. */
+  function nudge(dx: number, dy: number): void {
+    const id = target.value?.element.id;
+    if (!id) return;
+    const going = nudged?.id === id && Date.now() - nudged.at < 1000;
+    const steps = past.value;
+    const now = model.value;
+    moveBy(dx, dy);
+    if (model.value === now) return;
+    if (going) past.value = steps;
+    nudged = { id, at: Date.now() };
+  }
+  function remove(): void { onItem(items.remove); if (!target.value) pick(null); }
+  function duplicate(): void {
+    let copy: string | null = null;
+    onItem((m, id) => { const r = items.duplicate(m, id); copy = r?.id ?? null; return r?.model ?? m; });
+    if (copy) pick(copy);
+  }
+  /** Lets text that does not fit run over more lines, as few as it needs. */
+  function wrap(): void {
+    onItem((m, id) => {
+      for (let lines = 2; lines <= 12; lines++) {
+        const next = relayout(m, items.wrap(m, id, lines));
+        const e = items.find(next, id)?.element;
+        if (e && items.isText(e) && !e.body.fit.overflow && e.body.fit.scale === 1) return next;
+      }
+      throw new Refusal('too_long');
+    });
+  }
+  function widen(): void {
+    const e = target.value?.element;
+    if (e?.type === 'text') onItem((m, id) => items.widen(m, id, naturalWidth(e)));
+  }
+  async function replacePicture(file: File): Promise<void> {
+    const at = target.value;
+    if (!at || !('asset' in at.element)) return;
+    error.value = null;
+    try {
+      const { asset, width, height } = await api.addPicture(id.value, pageNumber(at.page), file);
+      const next = model.value && items.replaceImage(model.value, at.element.id, asset, width, height);
+      if (next) apply(next);
+    } catch (e) { error.value = e instanceof ApiError ? e.message : 'unexpected'; }
+  }
+
   async function proofread(): Promise<void> {
     await save();
     if (saveState.value !== 'saved') return;
@@ -159,6 +228,7 @@ export const useEditor = defineStore('editor', () => {
   function nextDoubt(): void {
     const list = doubts.value;
     reviewing.value = list.length > 0;
+    if (list.length) picked.value = null;
     if (list.length) selected.value = list[(list.indexOf(selected.value ?? '') + 1) % list.length];
   }
   /** Runs an answer to the current item, then moves on. An item that is still open keeps its place. */
@@ -194,5 +264,5 @@ export const useEditor = defineStore('editor', () => {
     if ((saveState.value as SaveState) === 'unsaved') await save();
   }
 
-  return { id, model, selected, saveState, error, revision, index, current, doubts, overflows, pageCount, pageNumber, cleanImage, past, future, findings, formula, overridden, flashed, corrected, reviewing, load, adopt, setText, accept, chooseDate, fix, useComputed, ignore, showIgnored, setRecalculation, updateTotals, proofread, answer, undo, redo, nextDoubt, save };
+  return { id, model, selected, saveState, error, revision, index, current, doubts, overflows, pageCount, pageNumber, cleanImage, past, future, findings, formula, overridden, flashed, corrected, reviewing, picked, target, pick, restyle, resize, moveBy, nudge, lock, toggleTick, remove, duplicate, wrap, widen, replacePicture, load, adopt, setText, accept, chooseDate, fix, useComputed, ignore, showIgnored, setRecalculation, updateTotals, proofread, answer, undo, redo, nextDoubt, save };
 });

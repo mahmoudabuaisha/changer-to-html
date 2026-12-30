@@ -35,6 +35,25 @@ def ink_box(gray, box, k):
     return np.array([xs.min(), ys.min(), xs.max(), ys.max()]) / k
 
 
+def marks_found(truth, elements):
+    """Signatures, stamps, codes, tick boxes and pictures: is each one there, in its place, and is nothing else?"""
+    kinds = {'signature': 'signature', 'stamp': 'stamp', 'qr': 'qr', 'image': 'image'}
+    left = [e for e in elements if e['type'] in kinds or 'checked' in e]
+    for m in truth:
+        want = kinds.get(m['kind'], 'shape')
+        cx, cy = m['x'] + m['w'] / 2, m['y'] + m['h'] / 2
+        hit = next((e for e in left if e['type'] == want and e['box']['x'] <= cx <= e['box']['x'] + e['box']['w'] and e['box']['y'] <= cy <= e['box']['y'] + e['box']['h']), None)
+        wrong = hit is not None and want == 'shape' and hit['checked'] != (m['kind'] == 'checked')
+        if hit is None or wrong:
+            print('   MARK ', m['kind'], 'missed' if hit is None else 'read wrongly', round(cx), round(cy))
+        if hit is not None:
+            left.remove(hit)
+    for e in left if truth else []:
+        print('   MARK extra', e['type'], e['box'])
+    if truth:
+        print(f'   marks {len(truth)}, layered' if any(e['type'] == 'qr' for e in elements) else f'   marks {len(truth)}')
+
+
 def main(name, pdf, model_path, out=None, number=1):
     number = int(number) - 1
     truth = json.loads((ROOT / f'samples/truth/{name}.json').read_text('utf-8'))
@@ -60,8 +79,12 @@ def main(name, pdf, model_path, out=None, number=1):
     for e in model['pages'][number]['elements']:
         for line in e.get('body', {}).get('lines', []):
             tokens += line['tokens']
-            bx = e['box']
-            lines.append((''.join(t['text'] + (' ' if t['spaceAfter'] else '') for t in line['tokens']), bx['x'] + bx['w'] / 2, bx['y'] + line['baselineMm'] - 1, {t['evidence']['review'] for t in line['tokens']}, line['tokens']))
+            bx, body = e['box'], e['body']
+            _, pr, _, pl = e['style']['paddingMm']
+            half = line['widthMm'] / 2
+            at_right = (body['align'] in ('start', 'justify')) == (body['direction'] == 'rtl')
+            mid = bx['x'] + bx['w'] / 2 if body['align'] == 'center' else bx['x'] + bx['w'] - pr - half if at_right else bx['x'] + pl + half
+            lines.append((''.join(t['text'] + (' ' if t['spaceAfter'] else '') for t in line['tokens']), mid, bx['y'] + line['baselineMm'] - 1, {t['evidence']['review'] for t in line['tokens']}, line['tokens']))
     err = n = silent = flagged = 0
     for l in truth['lines']:
         hit = [m for m in lines if l['x'] - 1 <= m[1] <= l['x'] + l['w'] + 1 and l['y'] <= m[2] <= l['y'] + l['h']]
@@ -79,6 +102,7 @@ def main(name, pdf, model_path, out=None, number=1):
     readers = {'pdfium': '\n'.join(p.get_textpage().get_text_range() for p in [doc[number]]), 'poppler': subprocess.run(['pdftotext', '-f', str(number + 1), '-l', str(number + 1), pdf, '-'], capture_output=True, text=True).stdout}
     copy = {r: sum((want & Counter(re.findall('[\u0620-\u064a\u064b-\u0652]+', norm(t)))).values()) for r, t in readers.items()}
     vals = [o[0] for o in off]
+    marks_found(truth.get('marks', []), model['pages'][number]['elements'])
     check = model['pages'][number]['selfCheck'] or {}
     print(f"{pathlib.Path(pdf).stem} p{number + 1} [{model['pages'][number]['sourceKind']}] self-check {check.get('score')} rounds {check.get('rounds')} best {check.get('bestRound')} left {[r['text'] for r in check.get('remaining', [])]}")
     print(f'  {name}: max {vals[0]:.2f} mm ({off[0][1]}), median {np.median(vals):.2f} mm, over 1 mm {sum(v > 1 for v in vals)}/{len(vals)} | text {100 * (1 - err / n):.1f}% | silent {silent} | doubtful tokens {flagged}/{len(tokens)} | Arabic words copied {copy} of {sum(want.values())}')

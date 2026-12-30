@@ -1,0 +1,126 @@
+// Contracts, forms and designs, as the user meets them. Usage: node tests/e2e/designs.mjs [URL] [SCREENSHOT_DIR]
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { launch } from '../../tools/browser.mjs';
+
+const url = process.argv[2] ?? 'http://127.0.0.1:8000';
+const shots = process.argv[3];
+const browser = await launch();
+const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: shots ? 2 : 1, locale: 'ar', acceptDownloads: true });
+page.setDefaultTimeout(8000);
+const problems = [];
+page.on('pageerror', (e) => problems.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+const shot = async (name) => { if (!shots) return; await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/${name}.png` }); };
+const step = (s) => console.log('ok', s);
+const get = (t) => page.locator(`[data-test=${t}]`);
+const saved = () => page.locator('[data-test=save-state][data-state=saved]').waitFor();
+const word = (s) => page.locator('section.pg [data-t]', { hasText: s }).first();
+const all = () => page.locator('section.pg').first().evaluate((p) => Object.fromEntries([...p.querySelectorAll('[data-e]')].map((e) => { const r = e.getBoundingClientRect(); const o = p.getBoundingClientRect(); return [e.dataset.e, [r.x - o.x, r.y - o.y, r.width, r.height].map((v) => Math.round(v * 100) / 100).join()]; })));
+const changedIn = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]);
+const files = ['contract-ar', 'form-ar', 'brochure-ar'];
+await page.goto(url);
+await get('file').setInputFiles(files.map((f) => `samples/images/${f}.png`));
+for (const f of files) await get('doc').filter({ hasText: f }).first().waitFor();
+const open = async (name) => {
+  await page.goto(url);
+  await get('doc').filter({ hasText: name }).first().locator('[data-test=open]').click({ timeout: 90_000 });
+  await page.locator('.pg').waitFor();
+  await page.evaluate(() => document.fonts.ready);
+};
+
+await open('contract-ar');
+await get('signature-out').waitFor({ state: 'detached' });
+const before = await all();
+await word('ليلى').click();
+const own = await word('ليلى').evaluate((e) => e.closest('[data-e]').dataset.e);
+await page.locator('#token-text').fill('عبد الرحمن');
+await get('apply').click();
+await get('signature-out').waitFor();
+assert.deepEqual(changedIn(before, await all()).filter((k) => k !== own), []);
+assert.equal(await page.locator('.el.is-void').count(), 3);
+await shot('m5-1-contract-edited');
+step('a longer name flows inside its paragraph, nothing else moves, and signatures fade');
+
+await saved();
+await get('pdf').click();
+await get('warn-signature').waitFor();
+const [file] = await Promise.all([page.waitForEvent('download'), get('export-anyway').click()]);
+const pdf = await file.path();
+if (shots) execFileSync('pdftoppm', ['-r', '110', '-png', '-singlefile', pdf, `${shots}/contract-after`]);
+assert.match(execFileSync('pdftotext', [pdf, '-'], { encoding: 'utf8' }), /الرحمن/);
+const images = execFileSync('pdfimages', ['-list', pdf], { encoding: 'utf8' }).trim().split('\n').length - 2;
+assert.equal(images, 0, 'no signature or stamp is left in the file');
+step('the export warns, and leaves signatures and the stamp out');
+
+await get('undo').click();
+await get('signature-out').waitFor({ state: 'detached' });
+assert.deepEqual(await all(), before);
+step('undo brings the text and the signatures back');
+
+const sign = page.locator('section.pg [data-e]:has(img)').first();
+const id = await sign.getAttribute('data-e');
+await sign.click();
+await get('frame').waitFor();
+await page.keyboard.press('ArrowDown');
+await page.keyboard.press('Shift+ArrowLeft');
+assert.deepEqual(changedIn(before, await all()), [id]);
+await get('undo').click();
+assert.deepEqual(await all(), before);
+const at = await page.locator(`[data-e="${id}"]`).boundingBox();
+await page.locator(`[data-e="${id}"]`).click();
+await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+await page.mouse.down();
+await page.mouse.move(at.x + at.width / 2 + 40, at.y + at.height / 2 + 20, { steps: 4 });
+await page.mouse.up();
+const to = await page.locator(`[data-e="${id}"]`).boundingBox();
+assert.ok(Math.abs(to.x - at.x - 40) < 1 && Math.abs(to.y - at.y - 20) < 1, JSON.stringify([at, to]));
+await get('undo').click();
+step('an item moves with the arrow keys and by dragging, alone');
+
+await word('ليلى').click();
+await get('bold').click();
+await get('size').fill('16');
+await get('size').press('Enter');
+assert.deepEqual(changedIn(before, await all()).filter((k) => k !== own), []);
+await get('undo').click(); await get('undo').click();
+await saved();
+step('style changes stay inside the item');
+
+await open('form-ar');
+const boxes = await page.locator('section.pg [data-e]:has(svg)').count();
+assert.equal(boxes, 5);
+const box = page.locator('section.pg [data-e]:has(svg)').filter({ hasNot: page.locator('path') }).first();
+const boxId = await box.getAttribute('data-e');
+await box.click();
+await get('tick').check();
+assert.equal(await page.locator(`[data-e="${boxId}"] path`).count(), 1);
+await shot('m5-2-form-ticked');
+await get('undo').click();
+await word('طولكرم').click();
+await page.locator('#token-text').fill('مدينة طولكرم القديمة قرب الميدان الرئيسي عند مدخل السوق');
+await get('apply').click();
+await get('overflow').waitFor();
+await shot('m5-3-form-overflow');
+await get('wrap').click();
+await get('overflow').waitFor({ state: 'detached' });
+await get('undo').click(); await get('undo').click();
+await saved();
+step('a box is ticked, and text that does not fit offers to wrap');
+
+await open('brochure-ar');
+await word('35.00').click();
+await page.locator('#token-text').fill('45.00');
+await get('apply').click();
+await get('qr-old').waitFor();
+await shot('m5-4-brochure-edited');
+await get('undo').click();
+await saved();
+await get('more').click();
+await get('menu-mode').click();
+await shot('m5-5-mode');
+await page.keyboard.press('Escape');
+step('a brochure price is edited over the artwork, and the QR code is marked');
+
+assert.deepEqual(problems, []);
+await browser.close();

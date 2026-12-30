@@ -23,11 +23,22 @@ npm run build
 [ -d worker/.venv ] || python3 -m venv worker/.venv
 worker/.venv/bin/python -m pip install --quiet -r worker/requirements.txt
 
-# Arabic recognition model, about 8 MB. The checksum guards against a changed or damaged download.
+# Arabic recognition model, about 8 MB. The checksums below guard against a changed or damaged download.
 base=https://huggingface.co/PaddlePaddle/arabic_PP-OCRv5_mobile_rec_onnx/resolve/main
 mkdir -p worker/models
 [ -f worker/models/rec.onnx ] || curl -fL --retry 3 -o worker/models/rec.onnx "$base/inference.onnx"
 [ -f worker/models/rec.yml ] || curl -fL --retry 3 -o worker/models/rec.yml "$base/inference.yml"
+# Finds text inside photos and designs, about 5 MB.
+[ -f worker/models/det.onnx ] || curl -fL --retry 3 -o worker/models/det.onnx https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/main/inference.onnx
+# The Arabic word list inside Tesseract helps to choose between two readings. The tool also works without it.
+if [ ! -f worker/models/ara.words ] && command -v combine_tessdata >/dev/null && command -v dawg2wordlist >/dev/null; then
+  data=$(tesseract --list-langs 2>&1 | sed -n 's/.*"\(.*\)".*/\1/p' | head -1)
+  tmp=$(mktemp -d)
+  if combine_tessdata -u "$data/ara.traineddata" "$tmp/ara." >/dev/null 2>&1 && dawg2wordlist "$tmp/ara.lstm-unicharset" "$tmp/ara.lstm-word-dawg" "$tmp/words" >/dev/null 2>&1; then
+    mv "$tmp/words" worker/models/ara.words
+  fi
+  rm -rf "$tmp"
+fi
 worker/.venv/bin/python - worker/models.sha256 <<'PY'
 import hashlib, pathlib, sys
 for line in open(sys.argv[1]):

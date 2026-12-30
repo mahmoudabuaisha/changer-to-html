@@ -72,10 +72,8 @@ final class SelfCheck
     private function measure(BuiltPage $built, string $dir, float $scale): array
     {
         $assets = [];
-        foreach ($built->page['elements'] as $e) {
-            if (isset($e['asset'])) {
-                $assets[$e['asset']] = $dir.'/'.substr($e['asset'], 7).'.png';
-            }
+        foreach (Assets::of([$built->page]) as $hash) {
+            $assets[$hash] = $dir.'/'.substr($hash, 7).'.png';
         }
         $doc = ['title' => '', 'language' => 'ar', 'direction' => $built->page['direction'], 'pages' => [$built->page]];
         $this->tools->node('export.mjs', ['document' => $doc, 'assets' => (object) $assets, 'format' => 'png', 'out' => "$dir/render.png", 'dpi' => $scale * 25.4]);
@@ -114,7 +112,16 @@ final class SelfCheck
                 continue; // the wrong ink was measured, or the text itself differs
             }
             $wide = $s['px'][2] / $scale > 10;
-            if ($perElement[$s['element']] === 1 && $wide && abs($l['rw'] - 1) > .012 && abs($l['rw'] - 1) < .12) {
+            $line = &$e['body']['lines'][$s['line']];
+            $spaces = count(array_filter($line['tokens'], fn (array $t): bool => $t['spaceAfter']));
+            if (isset($line['wordSpacingMm']) && $spaces > 0) {
+                // A stretched line has its letters at the size of the paragraph; only the spaces give.
+                $give = $s['px'][2] / $scale * (1 - $l['rw']) / $spaces;
+                if (abs($l['rw'] - 1) > .002 && abs($l['rw'] - 1) < .12) {
+                    $line['wordSpacingMm'] = round($line['wordSpacingMm'] + $give, 4);
+                    $changed = true;
+                }
+            } elseif ($perElement[$s['element']] === 1 && $wide && abs($l['rw'] - 1) > .012 && abs($l['rw'] - 1) < .12) {
                 $e['body']['style']['fontSizePt'] = round($e['body']['style']['fontSizePt'] / $l['rw'], 3);
                 if ($e['type'] === 'text') {
                     $w = $e['box']['w'] / $l['rw'];
@@ -137,7 +144,7 @@ final class SelfCheck
                 $changed = true;
             }
             $e['originalBox'] = $e['box'];
-            unset($e);
+            unset($e, $line);
         }
 
         return $changed ? new BuiltPage($page, $built->segments) : null;

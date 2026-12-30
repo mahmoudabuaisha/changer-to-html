@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Documents\Assets;
 use App\Documents\Commander;
 use App\Documents\DocumentAnalyzer;
 use App\Documents\ModelValidator;
@@ -11,6 +12,8 @@ use App\Documents\Revisions;
 use App\Documents\Toolbox;
 use App\Http\Requests\CommandRequest;
 use App\Http\Requests\CornersRequest;
+use App\Http\Requests\ImageRequest;
+use App\Http\Requests\ModeRequest;
 use App\Http\Requests\StoreDocumentRequest;
 use App\Jobs\ConvertDocument;
 use App\Models\Document;
@@ -133,19 +136,50 @@ class DocumentController extends Controller
     /** Straightens one page again from the corners the user placed. Edits on that page are replaced. */
     public function corners(CornersRequest $request, Document $document, int $page, Revisions $revisions): JsonResponse
     {
-        abort_unless(is_file($document->pageDir($page).'/raw.png'), 404);
+        return $this->convertPage($document, $page, $request->integer('revision'), 'corners', $request->validated('corners'), $revisions);
+    }
+
+    /** Builds one page again the other way: redrawn from scratch, or live text over its artwork. */
+    public function mode(ModeRequest $request, Document $document, int $page, Revisions $revisions): JsonResponse
+    {
+        return $this->convertPage($document, $page, $request->integer('revision'), 'mode', ['mode' => $request->validated('mode')], $revisions);
+    }
+
+    /** @param array<mixed> $choice what the user chose; the other choices for this page stay as they were */
+    private function convertPage(Document $document, int $page, int $revision, string $what, array $choice, Revisions $revisions): JsonResponse
+    {
+        $now = $document->pageDir($page);
+        abort_unless(is_file("$now/raw.png"), 404);
+        abort_if($document->from_template, 409, 'made_from_template');
         // Only one request can claim the document, so two conversions never run on it together.
-        $claimed = Document::whereKey($document->id)->where(['status' => 'ready', 'revision' => $request->integer('revision')])->update(['status' => 'queued', 'error' => null, 'page' => $page]);
+        $claimed = Document::whereKey($document->id)->where(['status' => 'ready', 'revision' => $revision])->update(['status' => 'queued', 'error' => null, 'page' => $page]);
         abort_unless($claimed === 1, 409, 'stale_revision');
-        $revisions->keep($document, 'corners');
+        $revisions->keep($document, $what);
         $next = $document->nextDir($page);
         File::deleteDirectory($next);
         File::ensureDirectoryExists($next);
-        File::copy($document->pageDir($page).'/raw.png', "$next/raw.png");
-        File::put("$next/corners.json", json_encode($request->validated('corners')));
+        foreach (['raw.png', 'corners.json', 'mode.json'] as $file) {
+            if (is_file("$now/$file")) {
+                File::copy("$now/$file", "$next/$file");
+            }
+        }
+        File::put("$next/$what.json", json_encode($choice));
         ConvertDocument::dispatch($document->id, $page);
 
         return response()->json($this->summary($document->refresh()), 202);
+    }
+
+    /** Stores a picture for one page. The document changes only when the editor saves it with the picture in it. */
+    public function picture(ImageRequest $request, Document $document, int $page, Toolbox $tools): JsonResponse
+    {
+        abort_unless($document->status === 'ready' && is_dir($document->pageDir($page)), 409, 'not_ready');
+        try {
+            $stored = $tools->python('to_png.py', [$request->file('file')->getRealPath(), $document->pageDir($page)]);
+        } catch (PipelineException $e) {
+            abort(422, $e->getMessage());
+        }
+
+        return response()->json(json_decode($stored), 201);
     }
 
     public function asset(Document $document, string $hash): BinaryFileResponse
@@ -161,12 +195,8 @@ class DocumentController extends Controller
         abort_unless($document->status === 'ready', 409, 'not_ready');
         $model = json_decode($document->model, true);
         $assets = [];
-        foreach ($model['pages'] as $page) {
-            foreach ($page['elements'] as $e) {
-                if (isset($e['asset'])) {
-                    $assets[$e['asset']] = $document->assetFile(substr($e['asset'], 7)) ?? abort(500, 'helper_failed');
-                }
-            }
+        foreach (Assets::of($model['pages']) as $hash) {
+            $assets[$hash] = $document->assetFile(substr($hash, 7)) ?? abort(500, 'helper_failed');
         }
         $raw = $document->dir('export-'.bin2hex(random_bytes(4)).'.pdf');
         $final = "$raw.final.pdf";

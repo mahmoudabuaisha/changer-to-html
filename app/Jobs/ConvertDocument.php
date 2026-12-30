@@ -26,7 +26,7 @@ class ConvertDocument implements ShouldQueue
 
     public int $tries = 1;
 
-    /** @param int|null $page convert only this page again, from the corners the user chose */
+    /** @param int|null $page convert only this page again, from the corners or the mode the user chose */
     public function __construct(public int $documentId, public ?int $page = null) {}
 
     public function handle(PagePipeline $pipeline, DocumentBuilder $builder, ModelValidator $validator, Toolbox $tools, Proofreader $proofreader, DocumentAnalyzer $analyzer): void
@@ -100,6 +100,9 @@ class ConvertDocument implements ShouldQueue
         }
         $model['pages'][$n - 1] = $pipeline->build($doc, $dir, $n, $infos[$n - 1], $analysis, $model['currency'], "p{$n}r{$doc->revision}x", $step);
         $model['revision'] = $doc->revision + 1;
+        if (count($model['pages']) === 1) {
+            unset($model['contentChanged']); // the edits went with the page
+        }
         $edited = $model['contentHash'] === $model['convertedContentHash'] ? null : $model['convertedContentHash'];
         $model = $builder->sealed($model, $infos);
         // Edits on the other pages still count as changes to the original.

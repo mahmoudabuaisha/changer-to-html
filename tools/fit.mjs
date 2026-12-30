@@ -61,28 +61,41 @@ try {
     const px = 100; // measurements are per 100 px of font size
     const res = lines.filter((l) => fits[l.id][family]).map((l) => {
       const b = fits[l.id][family];
-      return { l, b, size: (l.ink.w > l.ink.h * 1.6 ? b.sw : b.sh) * px };
+      return { l, b, size: (l.ink.w > l.ink.h * 1.6 && b.shape < 0.35 ? b.sw : b.sh) * px }; // a shape this wrong means the text was misread
     });
+    // A justified paragraph stretches its spaces, so the width of such a line says nothing about its size.
+    // These lines reach both edges together with at least one more line; their size comes from their height and their neighbours.
+    const words = (l) => l.text.trim().split(/\s+/).length;
+    const long = res.filter((r) => words(r.l) >= 4 && r.l.ink.w > 60);
+    const beside = (a, b) => Math.abs(a.l.ink.x - b.l.ink.x) < 0.8 && Math.abs(a.l.ink.x + a.l.ink.w - b.l.ink.x - b.l.ink.w) < 0.8 && Math.abs(a.b.sh / b.b.sh - 1) < 0.2;
+    const full = long.filter((a) => long.some((b) => b !== a && beside(a, b)));
+    for (const r of full) {
+      const mates = res.filter((o) => !full.includes(o) && o.b.w === r.b.w && words(o.l) > 1 && Math.abs(o.b.sh / r.b.sh - 1) < 0.2 && o.size <= r.size * 1.01 && o.size > r.size * 0.7).sort((a, b) => b.l.ink.w - a.l.ink.w);
+      const size = mates[0]?.size ?? Math.min(r.size, ...full.filter((o) => o.b.w === r.b.w && beside(o, r)).map((o) => o.size));
+      if (size < r.size * 0.998) { r.size = size; r.stretched = true; }
+    }
     // Lines that were clearly set at one size share it; the longest line measures it best.
     const bySize = [...res].sort((a, b) => b.l.ink.w - a.l.ink.w);
     const groups = [];
     for (const r of bySize) {
-      const g = groups.find((x) => x.w === r.b.w && Math.abs(x.size / r.size - 1) < (r.l.ink.w > 25 ? 0.012 : 0.06));
-      if (g) r.size = g.size; else groups.push({ size: r.size, w: r.b.w });
+      const g = !r.stretched && groups.find((x) => x.w === r.b.w && Math.abs(x.size / r.size - 1) < (r.l.ink.w > 25 ? 0.012 : 0.06));
+      if (g) r.size = g.size; else if (!r.stretched) groups.push({ size: r.size, w: r.b.w });
     }
     const box = document.createElement('div'); document.body.append(box);
     const result = {};
-    for (const { l, b, size } of res) {
+    for (const { l, b, size, stretched } of res) {
       const k = size / px; const m = b.m;
-      const left = l.ink.x + l.ink.w / 2 - ((m.right - m.left) / 2) * k; // origin of the advance box
+      const spaces = words(l) - 1;
+      const spacing = stretched ? (l.ink.w - (m.left + m.right) * k) / spaces : 0;
+      const left = l.ink.x + l.ink.w / 2 - ((m.right + (spacing * spaces) / k - m.left) / 2) * k; // origin of the advance box
       const baseline = l.ink.y + l.ink.h / 2 + ((m.up - m.down) / 2) * k;
       box.dir = l.direction;
-      box.style.cssText = `position:absolute;left:0;top:0;white-space:pre;line-height:1;font:${b.w} 100px '${family}','Cairo','Amiri'`;
+      box.style.cssText = `position:absolute;left:0;top:0;white-space:pre;line-height:1;font:${b.w} 100px '${family}','Cairo','Amiri';word-spacing:${spacing / k}px`;
       box.innerHTML = l.html;
       const o = box.getBoundingClientRect(); const s = size / 100;
       const tokens = {};
       for (const t of box.querySelectorAll('[data-t]')) { const r = t.getBoundingClientRect(); tokens[t.dataset.t] = [left + (r.left - o.left) * s, r.width * s]; }
-      result[l.id] = { weight: b.w, sizeMm: size, baseline, left, width: o.width * s, tokens, error: b.cost };
+      result[l.id] = { weight: b.w, sizeMm: size, baseline, left, width: o.width * s, spacing, tokens, error: b.cost };
     }
     return { family, score, lines: result };
   }, { lines, families: Object.keys(FAMILIES), weights: [...WEIGHTS] });

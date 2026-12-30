@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import { api, ApiError, type Summary } from '../api.ts';
 import { errorText, t } from '../i18n.ts';
+import { coded, signed } from '../logic/elements.ts';
 import { loadFonts } from '../render/relayout.ts';
 import { useEditor } from '../stores/editor.ts';
 import { useProposal } from '../stores/proposal.ts';
@@ -11,6 +12,7 @@ import CheckReport from './CheckReport.vue';
 import CornersDialog from './CornersDialog.vue';
 import FindingsPanel from './FindingsPanel.vue';
 import Inspector from './Inspector.vue';
+import ModeDialog from './ModeDialog.vue';
 import LocaleSwitch from './LocaleSwitch.vue';
 import PageCanvas from './PageCanvas.vue';
 import SourcePage from './SourcePage.vue';
@@ -32,15 +34,18 @@ const sourcePane = ref<HTMLElement>();
 const editPane = ref<HTMLElement>();
 const canvas = ref<InstanceType<typeof PageCanvas>[]>([]);
 
-const pages = computed(() => store.model?.pages ?? []);
-const shownPages = computed(() => proposal.shown?.pages ?? []);
+/** Until this document is loaded, the store still holds the one before it. */
+const loaded = ref(false);
+const pages = computed(() => (loaded.value ? store.model?.pages ?? [] : []));
+const shownPages = computed(() => (loaded.value ? proposal.shown?.pages ?? [] : []));
 const analyzer = ref<Summary['analyzer']>('local');
 const fromTemplate = ref(false);
-const dialog = ref<'versions' | 'template' | 'reread' | null>(null);
+const dialog = ref<'versions' | 'template' | 'reread' | 'mode' | null>(null);
 const menu = ref<HTMLDetailsElement>();
 const inView = ref(1);
 const page = computed(() => pages.value[inView.value - 1] ?? pages.value[0] ?? null);
 const checked = computed(() => store.current?.page ?? page.value);
+const leftOut = computed(() => (store.model?.contentChanged ? { signature: signed(store.model), qr: coded(store.model) } : { signature: false, qr: false }));
 const placeholders = computed(() => [...store.index.values()].filter((f) => f.token.kind === 'placeholder').length);
 const area = ref<[number, number, number, number] | null>(null);
 const untouched = ref<Record<string, boolean>>({});
@@ -64,7 +69,7 @@ function scrolled(e: Event): void {
 
 function goTo(n: number): void {
   const target = Math.min(pages.value.length, Math.max(1, n));
-  store.selected = null;
+  store.pick(null);
   const pane = editPane.value;
   const sheet = pane?.querySelectorAll('[data-sheet]')[target - 1];
   if (pane && sheet) pane.scrollTop += sheet.getBoundingClientRect().top - pane.getBoundingClientRect().top - 16;
@@ -77,11 +82,12 @@ async function open(): Promise<void> {
   proposal.clear();
   store.load(props.docId, doc.model);
   store.revision = doc.revision;
+  loaded.value = true;
   analyzer.value = doc.analyzer;
   fromTemplate.value = doc.from_template;
 }
 
-function choose(what: 'versions' | 'template' | 'reread'): void {
+function choose(what: 'versions' | 'template' | 'reread' | 'mode'): void {
   if (menu.value) menu.value.open = false;
   proposal.clear();
   dialog.value = what;
@@ -96,6 +102,7 @@ async function onSaved(work: () => Promise<void>): Promise<void> {
   } catch (e) { error.value = e instanceof ApiError ? e.message : 'unexpected'; }
 }
 const restore = (version: number): Promise<void> => onSaved(async () => { await api.restore(props.docId, version, store.revision); await open(); });
+const setMode = (mode: Page['renderMode']): Promise<void> => onSaved(async () => { if (page.value) { await api.mode(props.docId, store.pageNumber(page.value), mode, store.revision); await reconverted(); } });
 const reread = (): Promise<void> => onSaved(async () => { await api.reconvert(props.docId, store.revision); await reconverted(); });
 
 /** One page is being converted again. The editor is covered until the new page is ready. */
@@ -118,7 +125,7 @@ async function reconverted(): Promise<void> {
 }
 
 async function exportPdf(force = false): Promise<void> {
-  if (!force && (store.doubts.length || store.overflows.length || store.findings.length)) return void warning.value?.showModal();
+  if (!force && (store.doubts.length || store.overflows.length || store.findings.length || leftOut.value.signature || leftOut.value.qr)) return void warning.value?.showModal();
   exporting.value = true;
   error.value = null;
   try {
@@ -132,7 +139,7 @@ async function exportPdf(force = false): Promise<void> {
 }
 
 function key(e: KeyboardEvent): void {
-  if (dialog.value) return;
+  if (dialog.value || !loaded.value) return;
   const typing = (e.target as HTMLElement).matches('input, textarea, [contenteditable]:not([contenteditable=false])');
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
@@ -144,7 +151,14 @@ function key(e: KeyboardEvent): void {
   } else if (!typing && store.selected && e.key === 'Enter' && !(e.target as HTMLElement).closest('button')) {
     e.preventDefault();
     for (const c of canvas.value) c.startTyping(store.selected);
-  } else if (!typing && e.key === 'Escape') { store.selected = null; store.reviewing = false; }
+  } else if (!typing && e.key === 'Escape') { store.pick(null); store.reviewing = false;
+  } else if (!typing && !proposal.preview && store.target && !e.altKey) {
+    const step = e.shiftKey ? 5 : 0.5;
+    const by = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    // Arrow keys on a control belong to that control.
+    if (by && !(e.target as HTMLElement).closest('button, select, summary')) { e.preventDefault(); store.nudge(by[0], by[1]); }
+    else if (e.key === 'Delete' && store.picked) { e.preventDefault(); store.remove(); }
+  }
 }
 const leaving = (e: BeforeUnloadEvent): void => { if (store.saveState !== 'saved') e.preventDefault(); };
 
@@ -163,10 +177,10 @@ onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEven
   <div class="relative flex h-full flex-col overflow-hidden">
     <header class="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-4 py-2">
       <button class="btn" @click="emit('leave')">{{ t('back') }}</button>
-      <h1 class="min-w-0 truncate px-2 font-bold"><bdi>{{ store.model?.title }}</bdi></h1>
+      <h1 class="min-w-0 truncate px-2 font-bold"><bdi v-if="loaded">{{ store.model?.title }}</bdi></h1>
       <span class="me-auto text-sm" :class="store.saveState === 'saveFailed' ? 'text-bad' : 'text-muted'" role="status" data-test="save-state" :data-state="store.saveState">{{ t(store.saveState) }}</span>
-      <button class="btn" :disabled="!store.past.length" data-test="undo" @click="proposal.clear(); store.undo()">{{ t('undo') }}</button>
-      <button class="btn" :disabled="!store.future.length" @click="proposal.clear(); store.redo()">{{ t('redo') }}</button>
+      <button class="btn" :disabled="!loaded || !store.past.length" data-test="undo" @click="proposal.clear(); store.undo()">{{ t('undo') }}</button>
+      <button class="btn" :disabled="!loaded || !store.future.length" @click="proposal.clear(); store.redo()">{{ t('redo') }}</button>
       <button class="btn" :aria-pressed="overlay" data-test="overlay" @click="overlay = !overlay">{{ t(overlay ? 'sideBySide' : 'overlay') }}</button>
       <label v-if="overlay" class="flex items-center gap-2 text-sm">{{ t('blend') }}<input v-model.number="blend" type="range" min="0" max="100" class="w-28 accent-act"></label>
       <div class="flex items-center gap-1" dir="ltr" role="group" :aria-label="t('zoom')">
@@ -184,6 +198,7 @@ onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEven
         <div class="absolute end-0 z-10 mt-1 flex w-56 flex-col rounded-md border border-line bg-panel py-1 shadow-sm">
           <button class="px-4 py-2 text-start hover:bg-act-soft" data-test="menu-versions" @click="choose('versions')">{{ t('versions') }}</button>
           <button class="px-4 py-2 text-start hover:bg-act-soft" data-test="menu-template" @click="choose('template')">{{ t('templateSave') }}</button>
+          <button v-if="!fromTemplate" class="px-4 py-2 text-start hover:bg-act-soft" data-test="menu-mode" @click="choose('mode')">{{ t('modeTitle') }}</button>
           <button v-if="!fromTemplate" class="px-4 py-2 text-start hover:bg-act-soft" data-test="menu-reread" @click="choose('reread')">{{ t('reread') }}</button>
         </div>
       </details>
@@ -222,6 +237,7 @@ onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEven
     <CornersDialog v-if="adjusting" :page="adjusting" :number="store.pageNumber(adjusting)" @close="adjusting = null" @started="reconverted" />
     <VersionsDialog v-if="dialog === 'versions'" @close="dialog = null" />
     <TemplateDialog v-if="dialog === 'template'" :selected="store.selected" @close="dialog = null" @saved="emit('template', $event)" />
+    <ModeDialog v-if="dialog === 'mode' && page" :page="page" @close="dialog = null" @choose="setMode" />
     <div v-if="dialog === 'reread'" class="fixed inset-0 z-10 flex items-center justify-center bg-text/40" @keydown.escape="dialog = null">
       <div class="w-96 rounded-lg bg-panel p-6" role="dialog" aria-modal="true" aria-labelledby="reread-title">
         <h2 id="reread-title" class="mb-2 text-lg font-bold">{{ t('reread') }}</h2>
@@ -242,6 +258,8 @@ onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEven
       <p v-if="placeholders">{{ t('warnPlaceholders') }} {{ placeholders }}</p>
       <p v-if="store.doubts.length">{{ t('warnDoubt') }} {{ store.doubts.length }}</p>
       <p v-if="store.overflows.length">{{ t('warnOverflow') }} {{ store.overflows.length }}</p>
+      <p v-if="leftOut.signature" class="mt-2" data-test="warn-signature">{{ t('signatureOut') }}</p>
+      <p v-if="leftOut.qr" class="mt-2">{{ t('qrOld') }}</p>
       <div class="mt-5 flex justify-end gap-2">
         <button class="btn" @click="warning?.close()">{{ t('cancel') }}</button>
         <button class="btn btn-main" data-test="export-anyway" @click="warning?.close(); exportPdf(true)">{{ t('exportAnyway') }}</button>

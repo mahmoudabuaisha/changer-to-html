@@ -13,6 +13,8 @@ import pytesseract
 import yaml
 from bidi import get_display
 
+# Tesseract runs once per line, several at a time. Its own threads only get in each other's way.
+os.environ.setdefault('OMP_THREAD_LIMIT', '1')
 MODELS = pathlib.Path(os.environ.get('OCR_MODELS', pathlib.Path(__file__).parent / 'models'))
 MARKS = re.compile('[\u200e\u200f\u202a-\u202e\u2066-\u2069]')
 ARABIC = re.compile('[\u0620-\u064a\ufb50-\ufeff]')

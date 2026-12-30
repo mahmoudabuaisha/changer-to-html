@@ -1,9 +1,9 @@
 import type { Operation } from './logic/operations.ts';
 import type { Template, TemplateField } from './logic/template.ts';
-import type { DocumentModel, LanguageNote, Point } from './render/types.ts';
+import type { DocumentModel, LanguageNote, Page, Point } from './render/types.ts';
 
 export interface Summary { id: number; title: string; analyzer: 'local' | 'claude' | 'template'; from_template: boolean; status: 'queued' | 'working' | 'ready' | 'failed'; step: 'opening' | 'clean' | 'find' | 'read' | 'build' | 'check' | 'verify' | null; page: number; page_count: number; error: string | null; revision: number; cost_micro_usd: number; updated_at: string }
-export interface Version { id: number; revision: number; reason: 'converted' | 'auto' | 'manual' | 'restore' | 'corners' | 'reconvert'; created_at: string }
+export interface Version { id: number; revision: number; reason: 'converted' | 'auto' | 'manual' | 'restore' | 'corners' | 'mode' | 'reconvert'; created_at: string }
 export interface TemplateSummary { id: number; title: string; next_number: string | null; updated_at: string }
 export type RemoteOperation = Exclude<Operation, { op: 'currency' }> | { op: 'currency'; to: string };
 export class ApiError extends Error {}
@@ -39,6 +39,8 @@ export const api = {
     return res.blob();
   },
   corners: (id: number, page: number, corners: Point[], revision: number) => call<Summary>(`/documents/${id}/pages/${page}/corners`, { method: 'POST', body: JSON.stringify({ corners, revision }), headers: { 'Content-Type': 'application/json' } }),
+  mode: (id: number, page: number, mode: Page['renderMode'], revision: number) => call<Summary>(`/documents/${id}/pages/${page}/mode`, json({ mode, revision })),
+  addPicture(id: number, page: number, file: File) { const body = new FormData(); body.append('file', file); return call<{ asset: string; width: number; height: number }>(`/documents/${id}/pages/${page}/pictures`, { method: 'POST', body }); },
   image: (id: number, page: number, view: 'raw' | 'clean', version = '') => `/api/documents/${id}/pages/${page}/${view}${version && `?v=${version.slice(-12)}`}`,
   asset: (id: number) => (hash: string) => `/api/documents/${id}/assets/${hash.replace('sha256:', '')}`,
   command: (id: number, text: string, today: string, revision: number) => call<{ status: 'operations' | 'question' | 'impossible'; message: string; operations: RemoteOperation[] }>(`/documents/${id}/command`, json({ text, today, revision })),

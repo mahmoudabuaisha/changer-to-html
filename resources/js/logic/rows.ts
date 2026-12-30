@@ -34,14 +34,14 @@ export function tableAt(model: DocumentModel, rowId: string): { page: Page; tabl
   return null;
 }
 
-const move = <T extends Element>(e: T, dy: number): T => {
-  if (!dy) return e;
-  const box = { ...e.box, y: e.box.y + dy };
-  return e.type === 'line' ? { ...e, box, from: [e.from[0], e.from[1] + dy], to: [e.to[0], e.to[1] + dy] } : { ...e, box };
+export const move = <T extends Element>(e: T, dy: number, dx = 0): T => {
+  if (!dy && !dx) return e;
+  const box = { ...e.box, x: e.box.x + dx, y: e.box.y + dy };
+  return e.type === 'line' ? { ...e, box, from: [e.from[0] + dx, e.from[1] + dy], to: [e.to[0] + dx, e.to[1] + dy] } : { ...e, box };
 };
 
-/** How far each element below the table moves. Things on one line move together. */
-function below(page: Page, table: TableElement, dy: number): Map<string, number> {
+/** How far each element below an item moves. Things on one line move together. */
+function below(page: Page, table: Pick<Element, 'id' | 'box'>, dy: number): Map<string, number> {
   const end = table.box.y + table.box.h;
   const bands: { top: number; bottom: number; ids: string[] }[] = [];
   for (const e of page.elements.filter((x) => x.type !== 'cell' && x.id !== table.id && x.box.y >= end - 0.5).sort((a, b) => a.box.y - b.box.y)) {
@@ -85,6 +85,22 @@ function resize(page: Page, table: TableElement, at: number, dy: number, rows: R
     elements.splice(last + 1, 0, ...cells.added);
   }
   return { ...page, elements };
+}
+
+/** Makes one text element, or the row of one cell, taller. What follows closely moves down. */
+export function grown(page: Page, e: Element, dy: number): Page {
+  if (dy <= 0) return page;
+  if (e.type === 'cell') {
+    const table = page.elements.find((t): t is TableElement => t.id === e.tableId && t.type === 'table');
+    if (!table) return page;
+    if (joined(page, table)) throw new Refusal('joined_cells');
+    const at = table.rows.findIndex((r) => r.id === e.rowId);
+    const bottom = table.box.y + table.rows.slice(0, at + 1).reduce((a, r) => a + r.heightMm, 0);
+    const next = resize(page, table, bottom, dy, table.rows.map((r, i) => (i === at ? { ...r, heightMm: r.heightMm + dy } : r)), {});
+    return { ...next, elements: next.elements.map((c) => (c.type === 'cell' && c.tableId === table.id && c.rowId === e.rowId ? { ...c, box: { ...c.box, h: c.box.h + dy } } : c)) };
+  }
+  const shifts = below(page, e, dy);
+  return { ...page, elements: page.elements.map((o) => (o.id === e.id ? { ...o, box: { ...o.box, h: o.box.h + dy } } : move(o, shifts.get(o.type === 'cell' ? o.tableId : o.id) ?? 0))) };
 }
 
 const cellsOf = (page: Page, table: TableElement, row: string): CellElement[] => page.elements.filter((e): e is CellElement => e.type === 'cell' && e.tableId === table.id && e.rowId === row);

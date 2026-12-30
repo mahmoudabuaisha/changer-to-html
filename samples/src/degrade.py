@@ -49,6 +49,8 @@ def faint(name, out, angle=1.7):
 
 photo('invoice-ar', OUT / 'photo-ar.jpg', [(420, 520), (2560, 400), (2760, 3560), (240, 3420)])
 photo('invoice-en', OUT / 'photo-en.jpg', [(520, 380), (2700, 560), (2520, 3640), (300, 3480)])
+photo('contract-ar', OUT / 'photo-contract.jpg', [(380, 460), (2640, 520), (2700, 3640), (260, 3560)])
+photo('brochure-ar', OUT / 'photo-brochure.jpg', [(460, 430), (2620, 380), (2740, 3600), (330, 3500)])
 faint('invoice-mixed', OUT / 'faint-mixed.jpg')
 faint('invoice-en', OUT / 'faint-en.jpg', -1.2)
 

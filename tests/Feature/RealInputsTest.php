@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Documents\DocumentAnalyzer;
 use App\Models\Document;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Process;
 use Tests\Support\ScriptedAnalyzer;
 use Tests\TestCase;
@@ -17,7 +18,7 @@ class RealInputsTest extends TestCase
     /** @return array<string, mixed> */
     private function convert(string $file, string $status = 'ready'): array
     {
-        $id = $this->post('/api/documents', ['file' => $this->upload($file, (string) file_get_contents(base_path("samples/files/$file")))])->assertCreated()->json('id');
+        $id = $this->post('/api/documents', ['file' => $this->upload($file, (string) file_get_contents(base_path((is_file(base_path("samples/files/$file")) ? 'samples/files/' : 'samples/images/').$file)))])->assertCreated()->json('id');
         $doc = $this->getJson("/api/documents/$id")->assertOk()->json();
         $this->assertSame($status, $doc['status'], (string) $doc['error']);
 
@@ -129,6 +130,42 @@ class RealInputsTest extends TestCase
         $this->assertSame($after['model'], $kept['model']);
         $this->get("/api/documents/{$doc['id']}/pages/1/clean")->assertOk();
         $this->assertSame(1, Document::count());
+    }
+
+    public function test_a_design_keeps_its_artwork_and_the_mode_can_be_changed(): void
+    {
+        $doc = $this->convert('brochure-ar.png');
+        $page = $doc['model']['pages'][0];
+        $this->assertSame(['layered', 'auto', 'brochure'], [$page['renderMode'], $page['renderModeChosenBy'], $page['documentKind']]);
+        $this->assertNotNull($page['background']['asset']);
+        $this->get("/api/documents/{$doc['id']}/assets/".substr($page['background']['asset'], 7))->assertOk();
+        $this->assertCount(1, array_filter($page['elements'], fn (array $e): bool => $e['type'] === 'qr'));
+
+        $url = "/api/documents/{$doc['id']}/pages/1/mode";
+        $this->postJson($url, ['revision' => 1, 'mode' => 'photo'])->assertStatus(422);
+        $this->postJson($url, ['revision' => 7, 'mode' => 'clean'])->assertStatus(409);
+        $this->postJson($url, ['revision' => 1, 'mode' => 'clean'])->assertStatus(202);
+        $after = $this->getJson("/api/documents/{$doc['id']}")->json();
+        $this->assertSame(['ready', null, 2], [$after['status'], $after['error'], $after['revision']]);
+        $now = $after['model']['pages'][0];
+        $this->assertSame(['clean', 'user', null], [$now['renderMode'], $now['renderModeChosenBy'], $now['background']['asset']]);
+    }
+
+    public function test_marks_of_a_contract_are_separate_and_a_picture_is_checked_by_content(): void
+    {
+        $doc = $this->convert('contract-ar.png');
+        $page = $doc['model']['pages'][0];
+        $this->assertSame(['clean', 'contract'], [$page['renderMode'], $page['documentKind']]);
+        $types = array_count_values(array_column($page['elements'], 'type'));
+        $this->assertSame([2, 1], [$types['signature'], $types['stamp']]);
+        $this->assertNoSilentErrors($page, 'contract-ar');
+
+        $url = "/api/documents/{$doc['id']}/pages/1/pictures";
+        $script = $this->upload('logo.png', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+        $this->postJson($url, ['file' => $script])->assertStatus(422)->assertJsonPath('errors.file.0', 'unsupported_picture');
+        $new = $this->postJson($url, ['file' => UploadedFile::fake()->image('logo.jpg', 60, 30)])->assertCreated()->json();
+        $this->assertSame([60, 30], [$new['width'], $new['height']]);
+        $this->get("/api/documents/{$doc['id']}/assets/".substr($new['asset'], 7))->assertOk()->assertHeader('Content-Type', 'image/png');
     }
 
     public function test_a_retry_continues_from_the_page_that_failed(): void

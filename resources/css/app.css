@@ -31,7 +31,9 @@
 }
 
 /* Editor marks live outside the page renderer, so they can never reach an export. */
-.editing [data-t] { cursor: pointer; border-radius: 1px; }
+/* The line boxes of a paragraph lie over each other. Only the words themselves take the pointer. */
+.editing .ln { pointer-events: none; }
+.editing [data-t] { pointer-events: auto; cursor: pointer; border-radius: 1px; }
 .editing [data-t]:hover { background: rgb(11 95 99 / .13); }
 .editing [data-t].is-doubtful { text-decoration: underline 1.5px #c77700; text-underline-offset: 3px; }
 .editing [data-t].is-wrong { background: rgb(163 42 34 / .13); box-shadow: 0 0 0 1px rgb(163 42 34 / .45); }
@@ -40,3 +42,8 @@
 .editing [data-t].is-selected { outline: 2px solid var(--color-act); outline-offset: 1px; background: rgb(11 95 99 / .1); }
 .editing [data-t].is-typing { cursor: text; background: #fff; color: #111; outline: 2px solid var(--color-act); }
 .editing .el.is-overflow { box-shadow: 0 0 0 1.5px var(--color-bad); }
+.editing .el[data-e] { cursor: pointer; }
+.editing .el.is-void { opacity: .22; filter: grayscale(1); }
+.frame { position: absolute; outline: calc(1.5px / var(--zoom)) solid var(--color-act); pointer-events: none; }
+.frame.is-locked { outline-style: dashed; outline-color: var(--color-muted); }
+.frame button { position: absolute; bottom: calc(-7px / var(--zoom)); width: calc(14px / var(--zoom)); height: calc(14px / var(--zoom)); border-radius: 50%; border: calc(2px / var(--zoom)) solid #fff; background: var(--color-act); pointer-events: auto; cursor: nwse-resize; touch-action: none; right: calc(-7px / var(--zoom)); }

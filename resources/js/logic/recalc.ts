@@ -1,4 +1,5 @@
 /** Changing the document: one edit, and everything that is computed from it. Models are replaced, never mutated. */
+import { added, ids } from './rows.ts';
 import type { CellElement, DocumentModel, Formula, Line, TextElement, Token } from '../render/types.ts';
 import { abs, cmp, type Dec, decOf, round } from './decimal.ts';
 import { evaluate, Sheet, signLike } from './formulas.ts';
@@ -23,6 +24,15 @@ export function written(t: Token, text: string, model: DocumentModel): Token {
   const arabic = /[\u0620-\u064a]/.test(text);
   const direction = arabic ? 'rtl' : kind === 'percent' && t.kind === 'percent' ? t.direction : kind === 'symbol' ? t.direction : 'ltr';
   return { ...t, text, kind, value, direction, language: arabic ? 'ar' : kind === 'word' && /[A-Za-z]/.test(text) ? 'en' : 'none', evidence: { ...t.evidence, review: 'corrected' } };
+}
+
+/** Several words typed in the place of one become several items, so each can be chosen and can move to the next line. */
+function writtenWords(t: Token, text: string, model: DocumentModel): Token[] {
+  const whole = written(t, text, model);
+  const parts = text.split(' ');
+  if (parts.length < 2 || whole.kind !== 'word') return [whole];
+  const next = ids(model);
+  return parts.map((part, i) => ({ ...written(i ? added(t, next('tk')) : t, part, model), spaceAfter: i < parts.length - 1 || t.spaceAfter }));
 }
 
 /** The text a computed amount would have in this place, in the style of the page. */
@@ -139,7 +149,7 @@ export function edit(model: DocumentModel, id: string, text: string, meant = fal
   const t = sheet.token(id);
   if (!t || text === t.text) return { model, changed: [], reading: false };
   const reading = !meant && doubted(t);
-  let next = link(replaceLine(model, sheet, id, (l) => ({ ...l, tokens: l.tokens.map((o) => (o === t ? written(o, text, model) : o)) })), reading);
+  let next = link(replaceLine(model, sheet, id, (l) => ({ ...l, tokens: l.tokens.flatMap((o) => (o === t ? writtenWords(o, text, model) : [o])) })), reading);
   if (reading || model.recalculation === 'off') return { model: next, changed: [], reading };
   const after = new Sheet(next);
   const own = after.byTarget.get(id);

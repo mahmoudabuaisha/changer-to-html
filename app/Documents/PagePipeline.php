@@ -33,7 +33,8 @@ final class PagePipeline
         if (! is_file("$dir/layout.json")) {
             $step('find');
             $size = $info['widthMm'] !== null && $clean['kind'] !== 'photo' ? [(string) $info['widthMm'], (string) $info['heightMm']] : [];
-            $this->tools->python('analyze.py', ["$dir/page.png", $dir, ...$size, ...($digital ? [$doc->originalPath(), (string) $n] : [])]);
+            $mode = is_file("$dir/mode.json") ? ['--mode='.File::json("$dir/mode.json")['mode']] : [];
+            $this->tools->python('analyze.py', [...$mode, "$dir/page.png", $dir, ...$size, ...($digital ? [$doc->originalPath(), (string) $n] : [])]);
         }
         if (! is_file("$dir/reading.json")) {
             $step('read');
@@ -64,6 +65,7 @@ final class PagePipeline
         if ($clean['kind'] === 'digital_pdf' && ($layout['textLayer'] ?? null) !== 'trusted') {
             $clean['kind'] = 'scan'; // its text layer was missing or garbled, so the picture was read instead
         }
+        $clean['modeChosenBy'] = is_file("$dir/mode.json") ? 'user' : 'auto';
         $source = [
             'fileHash' => "sha256:{$doc->file_hash}", 'pageIndex' => $n - 1,
             'originalImage' => 'sha256:'.hash_file('sha256', "$dir/raw.png"), 'cleanImage' => 'sha256:'.hash_file('sha256', "$dir/page.png"),

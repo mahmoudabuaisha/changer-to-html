@@ -5,7 +5,7 @@
  * Every string from the document is escaped, colours are checked, and fonts come from a fixed list.
  */
 import { fontStack } from './fonts.ts';
-import type { BoxStyle, CellElement, DocumentModel, Element, Line, Page, Stroke, TextBody, TextElement, Token } from './types.ts';
+import type { BoxStyle, CellElement, DocumentModel, Element, Line, Page, ShapeElement, Stroke, TextBody, TextElement, Token } from './types.ts';
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const n = (v: number): string => String(Math.round(Number(v) * 10000) / 10000);
@@ -58,7 +58,7 @@ function tokenStyle(t: Token): string {
 export function lineHtml(line: Line, body: TextBody, padding: [number, number]): string {
   const align = body.align === 'justify' ? 'start' : body.align;
   const { left, right } = body.fit.extendMm;
-  return `<div class="ln" style="left:${n(padding[1] - left)}mm;right:${n(padding[0] - right)}mm;text-align:${align}"><i style="height:${n(line.baselineMm)}mm"></i>${tokensHtml(line.tokens, body.direction)}</div>`;
+  return `<div class="ln" style="left:${n(padding[1] - left)}mm;right:${n(padding[0] - right)}mm;text-align:${align}${line.wordSpacingMm ? `;word-spacing:${n(line.wordSpacingMm * body.fit.scale)}mm` : ''}"><i style="height:${n(line.baselineMm)}mm"></i>${tokensHtml(line.tokens, body.direction)}</div>`;
 }
 
 export function bodyCss(body: TextBody): string {
@@ -74,10 +74,19 @@ function textHtml(e: TextElement | CellElement): string {
   return `<div class="el" data-e="${esc(e.id)}" dir="${e.body.direction === 'rtl' ? 'rtl' : 'ltr'}" style="${esc(`${place(e)};${bodyCss(e.body)}`)}">${e.body.lines.map((l) => lineHtml(l, e.body, [right, left])).join('')}</div>`;
 }
 
-function rule(x: number, y: number, w: number, h: number, s: Stroke, horizontal: boolean): string {
+function rule(x: number, y: number, w: number, h: number, s: Stroke, horizontal: boolean, id = ''): string {
   if (!STROKES.has(s.style)) return '';
   const side = horizontal ? 'top' : 'left';
-  return `<div class="el" style="left:${n(x)}mm;top:${n(y)}mm;width:${n(w)}mm;height:${n(h)}mm;border-${side}:${n(s.widthMm)}mm ${s.style} ${color(s.color)}"></div>`;
+  return `<div class="el"${id && ` data-e="${esc(id)}"`} style="left:${n(x)}mm;top:${n(y)}mm;width:${n(w)}mm;height:${n(h)}mm;border-${side}:${n(s.widthMm)}mm ${s.style} ${color(s.color)}"></div>`;
+}
+
+/** A tick box of a form. Its frame is centred on the inside of the box, as it was measured from its outer edge. */
+function tickBox(e: ShapeElement): string {
+  const w = Math.max(e.stroke?.widthMm ?? 0.3, 0.1);
+  const { w: bw, h: bh } = e.box;
+  const at = (x: number, y: number): string => `${n(bw * x)} ${n(bh * y)}`;
+  const tick = e.checked ? `<path d="M${at(0.24, 0.52)}L${at(0.43, 0.73)}L${at(0.78, 0.27)}" fill="none" stroke="${color(e.tickColor ?? e.stroke?.color ?? null)}" stroke-width="${n(w * 1.45)}"/>` : '';
+  return `<div class="el" data-e="${esc(e.id)}" style="${esc(place(e))}"><svg width="100%" height="100%" viewBox="0 0 ${n(bw)} ${n(bh)}"><rect x="${n(w / 2)}" y="${n(w / 2)}" width="${n(bw - w)}" height="${n(bh - w)}" fill="none" stroke="${color(e.stroke?.color ?? null)}" stroke-width="${n(w)}"/>${tick}</svg></div>`;
 }
 
 /** Borders are centred on the grid lines, so neighbouring cells draw the same stroke in the same place. */
@@ -91,27 +100,31 @@ function borders(e: Element, s: BoxStyle): string {
   return edge(s.borderTop, true, y) + edge(s.borderBottom, true, y + h) + edge(s.borderLeft, false, x) + edge(s.borderRight, false, x + w);
 }
 
-export function pageHtml(page: Page, asset: AssetUrl): string {
-  const shown = page.elements.filter((e) => !e.hidden);
+/** @param signed false once the content changed: a signature approves what was signed, so it leaves the page and its place stays empty. */
+export function pageHtml(page: Page, asset: AssetUrl, signed = true): string {
+  const art = page.background.asset ? `<div class="el" style="inset:0"><img alt="" src="${esc(asset(page.background.asset))}"></div>` : '';
+  const shown = page.elements.filter((e) => !e.hidden && (signed || (e.type !== 'signature' && e.type !== 'stamp')));
   const fills: string[] = [];
   const strokes: string[] = [];
   const texts: string[] = [];
   for (const e of [...shown].sort((a, b) => a.z - b.z)) {
-    if (e.style.fill) fills.push(`<div class="el" style="${esc(place(e))};background:${color(e.style.fill)};border-radius:${n(e.style.radiusMm)}mm;opacity:${n(e.style.opacity)}"></div>`);
+    if (e.style.fill) fills.push(`<div class="el"${e.type === 'shape' ? ` data-e="${esc(e.id)}"` : ''} style="${esc(place(e))};background:${color(e.style.fill)};border-radius:${n(e.style.radiusMm)}mm;opacity:${n(e.style.opacity)}"></div>`);
     strokes.push(borders(e, e.style));
     if (e.type === 'line') {
       const [x1, y1] = e.from;
       const [x2, y2] = e.to;
       const horizontal = Math.abs(y1 - y2) <= Math.abs(x1 - x2);
       const half = e.stroke.widthMm / 2;
-      strokes.push(horizontal ? rule(Math.min(x1, x2), y1 - half, Math.abs(x2 - x1), e.stroke.widthMm, e.stroke, true) : rule(x1 - half, Math.min(y1, y2), e.stroke.widthMm, Math.abs(y2 - y1), e.stroke, false));
+      strokes.push(horizontal ? rule(Math.min(x1, x2), y1 - half, Math.abs(x2 - x1), e.stroke.widthMm, e.stroke, true, e.id) : rule(x1 - half, Math.min(y1, y2), e.stroke.widthMm, Math.abs(y2 - y1), e.stroke, false, e.id));
     } else if (e.type === 'text' || e.type === 'cell') {
       texts.push(textHtml(e));
+    } else if (e.type === 'shape' && e.checked !== undefined) {
+      strokes.push(tickBox(e));
     } else if (e.type === 'image' || e.type === 'signature' || e.type === 'stamp' || e.type === 'qr') {
       fills.push(`<div class="el" data-e="${esc(e.id)}" style="${esc(place(e))}"><img alt="" src="${esc(asset(e.asset))}"></div>`);
     }
   }
-  return `<section class="pg" data-page="${esc(page.id)}" style="width:${n(page.widthMm)}mm;height:${n(page.heightMm)}mm;background:${color(page.background.color)}">${fills.join('')}${strokes.join('')}${texts.join('')}</section>`;
+  return `<section class="pg" data-page="${esc(page.id)}" style="width:${n(page.widthMm)}mm;height:${n(page.heightMm)}mm;background:${color(page.background.color)}">${art}${fills.join('')}${strokes.join('')}${texts.join('')}</section>`;
 }
 
 /** A complete file with nothing to load and no scripts. */
@@ -121,5 +134,5 @@ export function standaloneHtml(doc: DocumentModel, asset: AssetUrl, fontCss: str
   for (const p of doc.pages) sizes.set(`${n(p.widthMm)}mm ${n(p.heightMm)}mm`, [sizes.get(`${n(p.widthMm)}mm ${n(p.heightMm)}mm`), `[data-page="${esc(p.id)}"]`].filter(Boolean).join(','));
   const named = [...sizes].map(([size, pages], i) => `@page s${i}{size:${size};margin:0}${pages}{page:s${i}}`).join('');
   return `<!doctype html><html lang="${doc.language === 'en' ? 'en' : 'ar'}" dir="${doc.direction === 'rtl' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>${fontCss}
-${named}html,body{margin:0;padding:0}.pg{break-after:page}.pg:last-child{break-after:auto}${PAGE_CSS}</style></head><body>${doc.pages.map((p) => pageHtml(p, asset)).join('')}</body></html>`;
+${named}html,body{margin:0;padding:0}.pg{break-after:page}.pg:last-child{break-after:auto}${PAGE_CSS}</style></head><body>${doc.pages.map((p) => pageHtml(p, asset, !doc.contentChanged)).join('')}</body></html>`;
 }

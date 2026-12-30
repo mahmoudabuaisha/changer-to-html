@@ -28,12 +28,10 @@ final class Templates
             $template = Template::create($about + ['model' => Revisions::encode($model), 'extension' => $doc->extension]);
             $this->copyFiles($doc->dir(), $template->dir(), $doc->extension);
             // Images added or restored from an older conversion live in an archive.
-            foreach ($model['pages'] as $page) {
-                foreach (array_column($page['elements'], 'asset') as $asset) {
-                    $name = substr((string) $asset, 7).'.png';
-                    if (File::glob($template->dir("pages/*/$name")) === [] && ($from = $doc->assetFile(substr((string) $asset, 7))) !== null) {
-                        File::copy($from, $template->dir("pages/1/$name"));
-                    }
+            foreach (Assets::of($model['pages']) as $asset) {
+                $name = substr($asset, 7).'.png';
+                if (File::glob($template->dir("pages/*/$name")) === [] && ($from = $doc->assetFile(substr($asset, 7))) !== null) {
+                    File::copy($from, $template->dir("pages/1/$name"));
                 }
             }
 
@@ -50,7 +48,7 @@ final class Templates
             $this->revisions->keepOriginals($model, $stored);
             // Not a file the user uploaded, so it gets a hash of its own and never answers for one.
             $doc = Document::create(['title' => $title, 'file_hash' => bin2hex(random_bytes(32)), 'analyzer' => 'template', 'extension' => $locked->extension, 'status' => 'ready', 'revision' => 1, 'page_count' => count($model['pages']), 'template_id' => $locked->id, 'from_template' => true]);
-            $model = ['id' => "doc_{$doc->id}", 'title' => $title, 'revision' => 1, 'convertedContentHash' => $stored['convertedContentHash'], 'contentHash' => DocumentBuilder::contentHash($model['pages'])] + $model;
+            $model = ['id' => "doc_{$doc->id}", 'title' => $title, 'revision' => 1, 'contentChanged' => true, 'convertedContentHash' => $stored['convertedContentHash'], 'contentHash' => DocumentBuilder::contentHash($model['pages'])] + $model;
             $doc->update(['model' => Revisions::encode($model)]);
             $this->copyFiles($locked->dir(), $doc->dir(), $locked->extension);
             if ($locked->next_number !== null && $number !== null && ($next = self::following($number)) !== null) {

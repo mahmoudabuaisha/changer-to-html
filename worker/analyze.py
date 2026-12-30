@@ -1,6 +1,6 @@
 """Finds the structure of a clean page image: fills, rules, tables, pictures and text segments.
 
-Usage: analyze.py IMAGE OUT_DIR [WIDTH_MM HEIGHT_MM [PDF PAGE]]   ->  OUT_DIR/layout.json, pictures and numbered crop sheets
+Usage: analyze.py [--mode=clean|layered] IMAGE OUT_DIR [WIDTH_MM HEIGHT_MM [PDF PAGE]]   ->  OUT_DIR/layout.json, pictures and numbered crop sheets
 All output geometry is in millimetres. Text is only read here, never interpreted.
 """
 import hashlib
@@ -12,6 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 import cv2
 import numpy as np
 
+import artwork
+import marks
 import ocr
 import pdf_layer
 
@@ -49,6 +51,7 @@ def merge(vals, tol):
 class Page:
     def __init__(self, img, size=None):
         self.img = img
+        self.seen = img.copy()  # what the reader is shown; marks are erased from img only
         self.h, self.w = img.shape[:2]
         self.wmm, self.hmm = size or page_size(self.w, self.h)
         self.k = self.w / self.wmm  # pixels per mm
@@ -57,6 +60,14 @@ class Page:
         q, c = np.unique(small // 8, axis=0, return_counts=True)
         top = q[c.argmax()]
         self.bg = np.median(small[(small // 8 == top).all(1)], axis=0)
+        if c.max() < .25 * len(small):
+            # A photographed design: no exact colour dominates. The paper is the lightest colour that covers a good part of it.
+            soft = cv2.GaussianBlur(cv2.resize(img, None, fx=.25, fy=.25, interpolation=cv2.INTER_AREA), (0, 0), 3).reshape(-1, 3)
+            q, c = np.unique(soft // 20, axis=0, return_counts=True)
+            wide = q[c > .1 * len(soft)]
+            if len(wide):
+                light = wide[wide.sum(1).argmax()]
+                self.bg = np.median(soft[(np.abs((soft // 20).astype(int) - light) <= 1).all(1)], axis=0)
 
     def mm(self, x, y, w, h):
         return {'x': round(x / self.k, 3), 'y': round(y / self.k, 3), 'w': round(w / self.k, 3), 'h': round(h / self.k, 3)}
@@ -193,19 +204,25 @@ def segments(p, ink, regions):
 
 def crop(p, box, pad):
     x, y, w, h = box
-    a = p.img[max(0, y - pad):y + h + pad, max(0, x - pad):x + w + pad]
-    return a if a.size else p.img[y:y + h, x:x + w]
+    a = p.seen[max(0, y - pad):y + h + pad, max(0, x - pad):x + w + pad]
+    return a if a.size else p.seen[y:y + h, x:x + w]
 
 
 def for_ocr(p, s):
     """Dark text on white, letters about 60 px tall including their marks."""
-    a = crop(p, s['px'], p.px(.35)).astype(np.float32)
-    bg = s['bg']
-    d = np.abs(a - bg).max(2)
-    top = max(float(np.percentile(d, 99.5)), 1)
-    g = 255 - np.clip(d / top, 0, 1) * 255
+    if 'gray' in s:
+        g = s['gray']
+    else:
+        x, y, w, h = s['px']
+        pad = p.px(.35)
+        a = p.img[max(0, y - pad):y + h + pad, max(0, x - pad):x + w + pad].astype(np.float32)
+        d = np.abs(a - s['bg']).max(2)
+        top = max(float(np.percentile(d, 99.5)), 1)
+        g = 255 - np.clip(d / top, 0, 1) * 255
     scale = np.clip(p.px(3.6) and 34 / p.px(3.6) * 1.6, 1, 3)
-    g = cv2.resize(g, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    if g.shape[0] * scale > 170:  # a headline; both engines are trained on ordinary letters
+        scale = 110 / g.shape[0]
+    g = cv2.resize(g, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
     g = np.clip(g, 0, 255).astype(np.uint8)
     pad = 14
     tess = cv2.copyMakeBorder(g, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=255)
@@ -239,21 +256,68 @@ def sheets(p, segs, out):
     return files
 
 
-def run(src, out, size=None, pdf=None):
-    out.mkdir(parents=True, exist_ok=True)
-    img = cv2.imread(str(src), cv2.IMREAD_COLOR)
-    if img is None:
-        raise SystemExit('unreadable_image')
-    if max(img.shape[:2]) < 900:
-        raise SystemExit('image_too_small')
-    p = Page(img, size)
-    hm, vm = p.rules()
-    tables, used = find_tables(p, hm, vm)
-    without_letters(p, vm, used)
-    fillmask = p.fills()
-    rulemask = cv2.dilate(cv2.bitwise_or(hm, vm), np.ones((5, 5), np.uint8))
+def around(t, pad):
+    """The strength of the ink in and just around one line of text."""
+    x, y, w, h = t['px']
+    ax, ay = t['at']
+    a = np.pad(t['amount'], pad)
+    return a[y - ay:y - ay + h + 2 * pad, x - ax:x - ax + w + 2 * pad]
 
-    # Pictures: solid blobs that are neither a table nor a flat rectangle.
+
+def save_picture(out, img):
+    buf = cv2.imencode('.png', img)[1].tobytes()
+    name = hashlib.sha256(buf).hexdigest()
+    (out / f'{name}.png').write_bytes(buf)
+    return f'sha256:{name}'
+
+
+def loose_pictures(p, taken):
+    """Small pictures on plain paper beside the artwork, such as icons. Holes and inner shapes belong to them."""
+    d = (np.abs(p.img.astype(np.int16) - p.bg).max(2) > 12).astype(np.uint8)
+    d = cv2.morphologyEx(cv2.morphologyEx(d, cv2.MORPH_CLOSE, np.ones((p.px(.5), p.px(.5)), np.uint8)), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    out = []
+    for x, y, w, h, area in comps(d):
+        if min(w, h) < p.px(4) or w * h > .04 * p.w * p.h or area < .15 * w * h:
+            continue
+        if any(x < t[0] + t[2] and t[0] < x + w and y < t[1] + t[3] and t[1] < y + h for t in taken):
+            continue
+        # Something inside the artwork is part of it. A loose picture has paper all around.
+        o = p.px(1)
+        around_it = p.img[max(0, y - o):y + h + o, max(0, x - o):x + w + o].astype(np.int16)
+        t = p.px(.4)
+        ring = np.concatenate([around_it[:t].reshape(-1, 3), around_it[-t:].reshape(-1, 3), around_it[:, :t].reshape(-1, 3), around_it[:, -t:].reshape(-1, 3)])
+        if (np.abs(ring - p.bg).max(1) < 20).mean() < .9:
+            continue
+        out.append({'px': (x, y, w, h)})
+    return out
+
+
+def merged_rules(rules):
+    """The two edges of a thick coloured rule can be found as rules of their own."""
+    out = []
+    for r in sorted(rules, key=lambda r: -r['stroke']['widthMm']):
+        for o in out:
+            flat = r['from'][1] == r['to'][1]
+            if flat != (o['from'][1] == o['to'][1]):
+                continue
+            i, j = (0, 1) if flat else (1, 0)
+            gap = abs(r['from'][j] - o['from'][j])
+            shared = min(r['to'][i], o['to'][i]) - max(r['from'][i], o['from'][i])
+            if gap < max(.45, o['stroke']['widthMm']) and shared > .8 * (r['to'][i] - r['from'][i]):
+                o['at'].append(r['from'][j])
+                break
+        else:
+            out.append({**r, 'at': [r['from'][r['from'][1] == r['to'][1]]]})
+    for o in out:
+        j = 1 if o['from'][1] == o['to'][1] else 0
+        at = o.pop('at')
+        middle = round((min(at) + max(at)) / 2, 3)
+        o['from'][j] = o['to'][j] = middle
+    return out
+
+
+def find_pictures(p, fillmask, used):
+    """Solid blobs that are not a table. A flat rectangle is a panel, anything else is a picture."""
     pictures, panels = [], []
     for x, y, w, h, area in comps(fillmask):
         if any(x < u[0] + u[2] and u[0] < x + w and y < u[1] + u[3] and u[1] < y + h for u in used):
@@ -271,6 +335,87 @@ def run(src, out, size=None, pdf=None):
             d = np.abs(p.img[y0:y + h + o, x0:x + w + o].astype(np.int16) - p.bg).max(2) > 12
             ys, xs = np.where(d)
             pictures.append({'px': (int(x0 + xs.min()), int(y0 + ys.min()), int(np.ptp(xs)) + 1, int(np.ptp(ys)) + 1)})
+    return pictures, panels
+
+
+def take_marks(p, out):
+    """Cuts signatures, stamps, codes, tick boxes and dashed lines out of the page before its text is looked for."""
+    found, ticks, dashes = [], [], []
+
+    def keep(kind, box, picture):
+        found.append({'kind': kind, 'box': p.mm(*box), 'px': [int(v) for v in box], 'asset': save_picture(out, picture)})
+
+    for box in marks.qr_codes(p):
+        x, y, w, h = box
+        keep('qr', box, p.img[y:y + h, x:x + w])
+        ring = np.concatenate([p.img[y, x:x + w], p.img[min(p.h, y + h) - 1, x:x + w]])
+        p.img[y:y + h, x:x + w] = np.median(ring, axis=0)
+    for t in marks.tick_boxes(p):
+        x, y, w, h = t['px']
+        ticks.append({'box': p.mm(x, y, w, h), 'px': [int(v) for v in t['px']], 'checked': t['tick'] is not None, 'stroke': {'color': hexcolor(t['colour']), 'widthMm': round(t['line'] / p.k, 3), 'style': 'solid'}, 'tick': None if t['tick'] is None else hexcolor(t['tick'])})
+        p.img[max(0, y - 2):y + h + 2, max(0, x - 2):x + w + 2] = p.bg
+    for l in marks.dashed_lines(p):
+        x, y, w, h = l['px']
+        dashes.append({'from': [round(x / p.k, 3), round((l['y'] + .5) / p.k, 3)], 'to': [round((x + w) / p.k, 3), round((l['y'] + .5) / p.k, 3)], 'stroke': {'color': hexcolor(l['colour']), 'widthMm': round(l['thick'] / p.k, 3), 'style': l['style']}})
+        p.img[y - 1:y + h + 1, max(0, x - 1):x + w + 1] = p.bg
+    for kind, box, mask in marks.stamps_and_signatures(p, p.rules()):
+        keep(kind, box, marks.cutout(p, mask, box))
+        marks.erase(p, mask)
+    p.gray = cv2.cvtColor(p.img, cv2.COLOR_BGR2GRAY)
+    return found, ticks, dashes
+
+
+# Text printed over a picture of at least this share of the page makes it a design, not a form with a photo.
+DESIGN_SHARE = .1
+
+
+def design_text(p, mode, used):
+    """The text boxes when the page is a design whose artwork must be kept, otherwise None."""
+    if mode == 'clean':
+        return None
+    big = [b['px'] for b in find_pictures(p, p.fills(), used)[0] if b['px'][2] * b['px'][3] > DESIGN_SHARE * p.w * p.h]
+    if not big and mode != 'layered':
+        return None
+    boxes = artwork.text_boxes(p.img)
+    over = [b for b in boxes if any(g[0] <= b[0] + b[2] / 2 <= g[0] + g[2] and g[1] <= b[1] + b[3] / 2 <= g[1] + g[3] for g in big)]
+    letters = {tuple(b): artwork.letters_in(p.img, b) for b in boxes}
+    # A letter or two in the grain of a photo does not make a design. A word does.
+    if mode != 'layered' and not any(letters[tuple(b)] > 3 for b in over):
+        return None
+    return [b for b in boxes if letters[tuple(b)]]
+
+
+def run(src, out, size=None, pdf=None, mode=None):
+    out.mkdir(parents=True, exist_ok=True)
+    img = cv2.imread(str(src), cv2.IMREAD_COLOR)
+    if img is None:
+        raise SystemExit('unreadable_image')
+    if max(img.shape[:2]) < 900:
+        raise SystemExit('image_too_small')
+    p = Page(img, size)
+    found, ticks, dashes = take_marks(p, out)
+    hm, vm = p.rules()
+    tables, used = find_tables(p, hm, vm)
+    texts, background = design_text(p, mode, used), None
+    if texts is not None:
+        # The artwork stays one picture. Only its text and the small loose pictures on plain paper are taken out.
+        lifted, _, p.img = artwork.lift(p.img, texts, p.px)
+        tables, used = [], []
+        hm[:], vm[:] = 0, 0
+    without_letters(p, vm, used)
+    fillmask = p.fills()
+    rulemask = cv2.dilate(cv2.bitwise_or(hm, vm), np.ones((5, 5), np.uint8))
+
+    pictures, panels = find_pictures(p, fillmask, used)
+    if texts is not None:
+        pictures, panels = loose_pictures(p, [t['px'] for t in lifted]), []
+    for b in pictures:
+        x, y, w, h = b['px']
+        b['asset'] = save_picture(out, p.img[y:y + h, x:x + w])
+        if texts is not None:
+            p.img[max(0, y - 2):y + h + 2, max(0, x - 2):x + w + 2] = p.bg
+    if texts is not None:
+        background = save_picture(out, p.img)
 
     ink = np.zeros((p.h, p.w), np.uint8)
     regions, page_free = [], np.full((p.h, p.w), 255, np.uint8)
@@ -307,8 +452,11 @@ def run(src, out, size=None, pdf=None):
         d = np.abs(p.img[y:y + h, x:x + w].astype(np.int16) - b['bg']).max(2)
         ink[y:y + h, x:x + w] = (d > 60) * 255
         regions.append({'px': b['px'], 'cell': None, 'fill': b['bg']})
-    segs = segments(p, ink, regions)
-    segs += segments(p, free, [{'px': (0, 0, p.w, p.h), 'cell': None, 'fill': p.bg}])
+    if texts is None:
+        segs = segments(p, ink, regions)
+        segs += segments(p, free, [{'px': (0, 0, p.w, p.h), 'cell': None, 'fill': p.bg}])
+    else:
+        segs = [{'px': t['px'], 'cell': None, 'fill': p.bg, 'ink': t['ink'], 'gray': (255 - around(t, p.px(.35)) * 255).astype(np.float32)} for t in lifted]
     segs.sort(key=lambda s: (round(s['px'][1] / p.px(3)), s['px'][0]))
 
     for i, s in enumerate(segs):
@@ -341,8 +489,8 @@ def run(src, out, size=None, pdf=None):
     for s, (readings, visual) in zip(segs, reads):
         x, y, w, h = s['px']
         roi = p.img[y:y + h, x:x + w].reshape(-1, 3).astype(np.float32)
-        dist = np.abs(roi - s['bg']).max(1)
-        strong = roi[dist >= np.percentile(dist, 99)]
+        dist = np.abs(roi - s['bg']).max(1) if 'gray' not in s else 255 - s['gray'].ravel()
+        strong = roi[dist >= np.percentile(dist, 99)] if 'gray' not in s else s['ink'][None]
         cover = float(np.clip(dist / max(np.percentile(dist, 98), 1), 0, 1).mean())
         result.append({'id': s['id'], 'ink': p.mm(x, y, w, h), 'inkPx': [x, y, w, h], 'cell': s['cell'], 'color': hexcolor(np.median(strong, axis=0)), 'coverage': round(cover, 4), 'visual': visual, 'readings': readings})
 
@@ -362,19 +510,18 @@ def run(src, out, size=None, pdf=None):
     pics = []
     for b in pictures:
         x, y, w, h = b['px']
-        ok, buf = cv2.imencode('.png', p.img[y:y + h, x:x + w])
-        name = hashlib.sha256(buf.tobytes()).hexdigest()
-        (out / f'{name}.png').write_bytes(buf.tobytes())
-        pics.append({'box': p.mm(x, y, w, h), 'px': [x, y, w, h], 'asset': f'sha256:{name}'})
+        pics.append({'box': p.mm(x, y, w, h), 'px': [x, y, w, h], 'asset': b['asset']})
     layout = {
-        'page': {'widthMm': p.wmm, 'heightMm': p.hmm, 'widthPx': p.w, 'heightPx': p.h, 'color': hexcolor(p.bg)},
+        'page': {'widthMm': p.wmm, 'heightMm': p.hmm, 'widthPx': p.w, 'heightPx': p.h, 'color': hexcolor(p.bg), 'renderMode': 'clean' if background is None else 'layered', 'background': background},
+        'marks': found, 'ticks': ticks,
         'panels': [{'box': p.mm(*b['px']), 'px': list(b['px']), 'color': b['color']} for b in panels],
-        'textLayer': None if pdf is None else ('trusted' if method else 'broken'), 'rules': rules, 'pictures': pics, 'segments': result, 'sheets': sheets(p, segs, out),
+        'textLayer': None if pdf is None else ('trusted' if method else 'broken'), 'rules': merged_rules(rules) + dashes, 'pictures': pics, 'segments': result, 'sheets': sheets(p, segs, out),
         'tables': [{'xs': [round(v / p.k, 3) for v in t['xs']], 'ys': [round(v / p.k, 3) for v in t['ys']], 'stroke': t['stroke'], 'cells': t['cells']} for t in tables]}
     (out / 'layout.json').write_text(json.dumps(layout, ensure_ascii=False), 'utf-8')
     return layout
 
 
 if __name__ == '__main__':
-    a = sys.argv[1:]
-    run(pathlib.Path(a[0]), pathlib.Path(a[1]), (float(a[2]), float(a[3])) if len(a) > 3 else None, (a[4], int(a[5])) if len(a) > 5 else None)
+    a = [v for v in sys.argv[1:] if not v.startswith('--mode=')]
+    wanted = next((v[7:] for v in sys.argv[1:] if v.startswith('--mode=')), None)
+    run(pathlib.Path(a[0]), pathlib.Path(a[1]), (float(a[2]), float(a[3])) if len(a) > 3 else None, (a[4], int(a[5])) if len(a) > 5 else None, wanted)

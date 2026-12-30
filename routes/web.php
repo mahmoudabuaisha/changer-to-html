@@ -17,6 +17,8 @@ Route::prefix('api/documents')->controller(DocumentController::class)->whereNumb
     Route::post('{document}/reconvert', 'reconvert');
     Route::get('{document}/pages/{page}/{view}', 'image')->whereNumber('page')->whereIn('view', ['raw', 'clean']);
     Route::post('{document}/pages/{page}/corners', 'corners')->whereNumber('page');
+    Route::post('{document}/pages/{page}/mode', 'mode')->whereNumber('page');
+    Route::post('{document}/pages/{page}/pictures', 'picture')->whereNumber('page');
     Route::get('{document}/pdf', 'pdf');
     Route::get('{document}/assets/{hash}', 'asset')->where('hash', '[0-9a-f]{64}');
 });

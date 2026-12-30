@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { t } from '../i18n.ts';
+import { coded, signed } from '../logic/elements.ts';
 import { useEditor } from '../stores/editor.ts';
+import ItemTools from './ItemTools.vue';
 
 const store = useEditor();
 const text = ref('');
@@ -31,6 +33,7 @@ function enter(): void {
 }
 function leave(): void { store.reviewing = false; store.selected = null; }
 const src = computed(() => (store.current ? store.cleanImage(store.current.page) : null));
+const changed = computed(() => (store.model?.contentChanged ? store.model : null));
 const img = new Image();
 img.onload = () => { pageSize.value = [img.naturalWidth, img.naturalHeight]; };
 watch(src, (v) => { if (v) img.src = v; }, { immediate: true });
@@ -46,8 +49,10 @@ watch(src, (v) => { if (v) img.src = v; }, { immediate: true });
       <p>{{ t('readingCorrected') }}</p>
       <button class="btn justify-center" data-test="update-totals" @click="store.updateTotals()">{{ t('updateTotals') }}</button>
     </div>
-    <p v-if="!token" class="text-sm text-muted">{{ t('pick') }}</p>
-    <template v-else>
+    <p v-if="changed && signed(changed)" class="rounded-md border border-line p-3 text-sm" role="note" data-test="signature-out">{{ t('signatureOut') }}</p>
+    <p v-if="changed && coded(changed)" class="rounded-md border border-line p-3 text-sm" role="note" data-test="qr-old">{{ t('qrOld') }}</p>
+    <p v-if="!store.target" class="text-sm text-muted">{{ t('pick') }}</p>
+    <template v-if="token">
       <figure v-if="crop">
         <figcaption class="mb-1 text-sm text-muted">{{ t('original') }}</figcaption>
         <svg :viewBox="crop" class="h-20 w-full rounded border border-line bg-white" direction="ltr"><image :href="src!" :width="pageSize[0]" :height="pageSize[1]" /></svg>
@@ -76,9 +81,14 @@ watch(src, (v) => { if (v) img.src = v; }, { immediate: true });
         <button class="btn justify-center" data-test="use-computed" @click="store.useComputed(store.formula)">{{ t('useComputed') }}</button>
       </div>
       <p v-else-if="store.formula" class="text-sm text-muted">{{ t(store.model?.recalculation === 'on' ? 'computed' : 'computedOff') }}</p>
-      <p v-if="fit?.overflow" role="alert" class="rounded-md bg-bad-soft p-3 text-sm text-bad" data-test="overflow">{{ t('overflow') }}</p>
+      <div v-if="fit?.overflow" role="alert" class="flex flex-col gap-2 rounded-md bg-bad-soft p-3 text-sm text-bad" data-test="overflow">
+        <p>{{ t('overflow') }}</p>
+        <button class="btn justify-center" data-test="wrap" @click="store.wrap()">{{ t('wrapText') }}</button>
+        <button v-if="store.current?.element.type === 'text'" class="btn justify-center" data-test="widen" @click="store.widen()">{{ t('widenBox') }}</button>
+      </div>
       <p v-else-if="fit && fit.scale < 1" class="text-sm text-muted">{{ t('shrunk') }} <bdi>{{ Math.round(fit.scale * 100) }}%</bdi></p>
     </template>
+    <ItemTools v-if="store.target && !store.reviewing" />
     <slot />
   </aside>
 </template>

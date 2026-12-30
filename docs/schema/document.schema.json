@@ -145,6 +145,10 @@
           }
         }
       }
+    },
+    "contentChanged": {
+      "type": "boolean",
+      "description": "The user changed what the document says. Signatures and stamps then leave the export. Correcting a misread word does not count."
     }
   },
   "$defs": {
@@ -934,6 +938,10 @@
           "items": {
             "$ref": "#/$defs/token"
           }
+        },
+        "wordSpacingMm": {
+          "type": "number",
+          "description": "Extra space between words, for lines that were stretched to both edges of a paragraph."
         }
       }
     },
@@ -1604,6 +1612,13 @@
                   "type": "null"
                 }
               ]
+            },
+            "checked": {
+              "type": "boolean",
+              "description": "Only on tick boxes of a form."
+            },
+            "tickColor": {
+              "$ref": "#/$defs/color"
             }
           }
         },

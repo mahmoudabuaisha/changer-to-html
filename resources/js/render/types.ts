@@ -28,7 +28,7 @@ export interface Reading { source: 'pdf_text' | 'ocr' | 'vision' | 'vision_crop'
 export interface Evidence { region: Quad | null; originalText: string | null; confidence: number; readings: Reading[]; disagreement: boolean; alternatives: string[]; review: Review }
 export type TokenKind = 'word' | 'number' | 'money' | 'percent' | 'date' | 'code' | 'symbol' | 'placeholder';
 export interface Token { id: string; kind: TokenKind; text: string; spaceAfter: boolean; direction: Direction; language: Language; value: Value | null; role: string | null; style?: Partial<TextStyle>; evidence: Evidence; templateField: string | null }
-export interface Line { baselineMm: number; widthMm: number; tokens: Token[] }
+export interface Line { baselineMm: number; widthMm: number; tokens: Token[]; wordSpacingMm?: number }
 export interface Fit { mode: 'auto' | 'wrap' | 'fixed'; scale: number; extendMm: { left: number; right: number }; overflow: boolean }
 export interface TextBody { direction: Direction; align: 'start' | 'center' | 'end' | 'justify'; verticalAlign: 'top' | 'middle' | 'bottom'; style: TextStyle; lineHeightMm: number; lines: Line[]; fit: Fit }
 interface Base { id: string; box: Box; originalBox: Box | null; rotationDeg: number; z: number; locked: boolean; hidden: boolean; style: BoxStyle; role: string | null; evidence: Evidence }
@@ -37,13 +37,14 @@ export interface CellElement extends Base { type: 'cell'; tableId: string; rowId
 export interface TableElement extends Base { type: 'table'; direction: Direction; columns: { id: string; widthMm: number; role: string | null }[]; rows: { id: string; heightMm: number; kind: 'header' | 'item' | 'summary' | 'other' }[]; repeatHeader: boolean }
 export interface ImageElement extends Base { type: 'image' | 'signature' | 'stamp' | 'qr'; asset: string; crop: Box | null }
 export interface LineElement extends Base { type: 'line'; from: Point; to: Point; stroke: Stroke }
-export interface ShapeElement extends Base { type: 'shape'; shape: 'rect' | 'ellipse' | 'path'; svgPath: string | null; stroke: Stroke | null }
+export interface ShapeElement extends Base { type: 'shape'; shape: 'rect' | 'ellipse' | 'path'; svgPath: string | null; stroke: Stroke | null; checked?: boolean; tickColor?: string }
 export type Element = TextElement | CellElement | TableElement | ImageElement | LineElement | ShapeElement;
-export interface Page { id: string; widthMm: number; heightMm: number; direction: Direction; background: { color: string; asset: string | null }; sourceKind: 'digital_pdf' | 'scan' | 'photo'; source: { originalImage: string; cleanImage: string; corners: Quad | null; cornersChosenBy: 'auto' | 'user'; homography: number[] | null }; selfCheck: { rounds: number; bestRound: number; score: number; remaining: { text: string; elementId: string | null }[] } | null; elements: Element[] }
+export type DocumentKind = 'invoice' | 'quotation' | 'financial_table' | 'contract' | 'form' | 'letter' | 'brochure' | 'other';
+export interface Page { id: string; widthMm: number; heightMm: number; direction: Direction; background: { color: string; asset: string | null }; sourceKind: 'digital_pdf' | 'scan' | 'photo'; documentKind: DocumentKind; renderMode: 'clean' | 'layered'; renderModeChosenBy: 'auto' | 'user'; source: { originalImage: string; cleanImage: string; corners: Quad | null; cornersChosenBy: 'auto' | 'user'; homography: number[] | null }; selfCheck: { rounds: number; bestRound: number; score: number; remaining: { text: string; elementId: string | null }[] } | null; elements: Element[] }
 /** A ref with sign -1 subtracts the absolute value, so "-47.00" and "47.00" both work as a discount. A signed percentage applies to the product before it. */
 export type Ref = { token: string; sign?: 1 | -1 } | { column: string; tableId: string; sign?: 1 | -1 };
 export type Op = 'multiply' | 'sum' | 'subtract' | 'percent_of' | 'percent_within' | 'money_to_words';
 export interface Formula { id: string; target: string; op: Op; inputs: Ref[]; rounding: 'half_up' | 'half_even' | 'down'; enabled: boolean; overridden: boolean; words: { language: 'ar' | 'en'; prefix: string; suffix: string } | null }
 /** A remark from Claude about wording. It holds only while the word still reads the same. */
 export interface LanguageNote { tokenId: string; text: string; suggestion: string | null; note: string; kind: 'spelling' | 'name' }
-export interface DocumentModel { schemaVersion: 1; id: string; revision: number; title: string; language: Language; direction: Direction; currency: Currency | null; recalculation: 'on' | 'off'; ignoredFindings?: string[]; languageNotes?: LanguageNote[]; contentHash: string; convertedContentHash: string; fontSubstitutions: { original: string; used: string }[]; pages: Page[]; formulas: Formula[] }
+export interface DocumentModel { schemaVersion: 1; id: string; revision: number; title: string; language: Language; direction: Direction; currency: Currency | null; recalculation: 'on' | 'off'; ignoredFindings?: string[]; languageNotes?: LanguageNote[]; contentChanged?: boolean; contentHash: string; convertedContentHash: string; fontSubstitutions: { original: string; used: string }[]; pages: Page[]; formulas: Formula[] }

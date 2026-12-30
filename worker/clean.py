@@ -142,8 +142,22 @@ def skew(gray):
     return float(best)
 
 
+def is_design(bg):
+    """Large coloured areas that no shadow explains. A shadow darkens white paper but does not colour it."""
+    small = cv2.resize(bg, None, fx=.1, fy=.1, interpolation=cv2.INTER_AREA)
+    white = small.reshape(-1, 3)[small.min(2).ravel() >= np.percentile(small.min(2), 95)].mean(0)
+    even = np.clip(small / np.maximum(white, 60), 0, 1.2)
+    return float(((even.max(2) - even.min(2)) / np.maximum(even.max(2), .05) > .16).mean()) > .06, white
+
+
 def even_light(img):
     bg = paper(img)
+    design, white = is_design(bg)
+    if design:
+        # Evening out the light would wash the artwork out, so only the tint of the light is removed.
+        if white.min() > 236 or white.min() < 150:
+            return img, False
+        return np.clip(img.astype(np.float32) / white * 255, 0, 255).astype(np.uint8), True
     level = np.percentile(bg, 5, axis=(0, 1))
     uneven = float((np.percentile(bg, 98, axis=(0, 1)) - np.percentile(bg, 2, axis=(0, 1))).max())
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
@@ -195,7 +209,7 @@ def main(src, dst, info, corners=None):
     img, changed = even_light(img)
     if q is not None:  # a sliver of desk can remain along the edge
         e = round(.004 * max(H, W))
-        img[:e], img[-e:], img[:, :e], img[:, -e:] = 255, 255, 255, 255
+        img = cv2.copyMakeBorder(img[e:-e, e:-e], e, e, e, e, cv2.BORDER_REPLICATE) if is_design(paper(img))[0] else cv2.copyMakeBorder(img[e:-e, e:-e], e, e, e, e, cv2.BORDER_CONSTANT, value=(255, 255, 255))
     cv2.imwrite(dst, img)
     pathlib.Path(info).write_text(json.dumps({
         'kind': kind, 'corners': None if q is None else [[round(float(x), 1), round(float(y), 1)] for x, y in q],

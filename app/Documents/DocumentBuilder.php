@@ -22,7 +22,7 @@ final class DocumentBuilder
     /**
      * @param  array<string, mixed>  $layout
      * @param  array{originalImage: string, cleanImage: string, fileHash: string, pageIndex: int}  $source
-     * @param  array{kind: string, corners: ?list<array{float, float}>, chosenBy: string, matrix: list<float>}  $clean
+     * @param  array{kind: string, corners: ?list<array{float, float}>, chosenBy: string, matrix: list<float>, modeChosenBy?: string}  $clean
      * @param  array{code: string, minorDigits: int, display: string}|null  $currency
      * @param  string  $scope  put into every id, so a page converted again never reuses an id
      */
@@ -54,6 +54,12 @@ final class DocumentBuilder
         foreach ($layout['pictures'] as $p) {
             $elements[] = $this->element('image', $p['box'], $p['px'], 1) + ['kind' => 'logo', 'alt' => '', 'asset' => $p['asset'], 'crop' => null];
         }
+        foreach ($layout['marks'] ?? [] as $m) {
+            $elements[] = $this->element($m['kind'], $m['box'], $m['px'], 3) + ($m['kind'] === 'qr' ? ['symbology' => 'qr', 'payload' => null] : []) + ['asset' => $m['asset'], 'crop' => null];
+        }
+        foreach ($layout['ticks'] ?? [] as $t) {
+            $elements[] = $this->element('shape', $t['box'], $t['px'], 1) + ['shape' => 'rect', 'svgPath' => null, 'stroke' => $t['stroke'], 'checked' => $t['checked'], 'tickColor' => $t['tick'] ?? $t['stroke']['color']];
+        }
         foreach ($layout['rules'] as $r) {
             [$a, $b] = [$r['from'], $r['to']];
             $w = $r['stroke']['widthMm'];
@@ -75,14 +81,20 @@ final class DocumentBuilder
         }
         $edgeL = min(array_map(fn (array $l): float => $l['ink']['x'], $free) ?: [0]);
         $edgeR = max(array_map(fn (array $l): float => $l['ink']['x'] + $l['ink']['w'], $free) ?: [0]);
-        foreach ($free as $l) {
-            $f = $l['fit'];
-            $box = ['x' => round($f['left'], 3), 'y' => round($f['baseline'] - $f['sizeMm'] * 1.1, 3), 'w' => round($f['width'], 3), 'h' => round($f['sizeMm'] * 1.5, 3)];
+        foreach (Paragraphs::group($free) as $group) {
+            $f = $group[0]['fit'];
+            $x = min(array_map(fn (array $l): float => $l['fit']['left'], $group));
+            $right = max(array_map(fn (array $l): float => $l['fit']['left'] + $l['fit']['width'], $group));
+            $y = $f['baseline'] - $f['sizeMm'] * 1.1;
+            $box = ['x' => round($x, 3), 'y' => round($y, 3), 'w' => round($right - $x, 3), 'h' => round(end($group)['fit']['baseline'] + $f['sizeMm'] * .4 - $y, 3)];
             // Text sitting on the far margin is anchored there, so a longer value grows inwards.
+            $l = $group[0];
             $atL = $l['ink']['x'] - $edgeL < 1.5;
             $atR = $edgeR - $l['ink']['x'] - $l['ink']['w'] < 1.5;
             $side = $l['direction'] === 'rtl' ? ($atL && ! $atR ? 'left' : 'right') : ($atR && ! $atL ? 'right' : 'left');
-            $elements[] = $this->element('text', $box, $l['px'], 2) + ['body' => $this->body([$l], $box, $side, $fit['family'], $scale)];
+            $px = [min(array_column(array_column($group, 'px'), 0)), $l['px'][1]];
+            $px = [...$px, max(array_map(fn (array $g): float => $g['px'][0] + $g['px'][2], $group)) - $px[0], max(array_map(fn (array $g): float => $g['px'][1] + $g['px'][3], $group)) - $px[1]];
+            $elements[] = $this->element('text', $box, $px, 2) + ['body' => $this->body($group, $box, count($group) > 1 ? ($l['direction'] === 'rtl' ? 'right' : 'left') : $side, $fit['family'], $scale)];
         }
 
         $page = $layout['page'];
@@ -91,8 +103,8 @@ final class DocumentBuilder
         return new BuiltPage([
             'id' => 'pg_'.trim($scope, 'x'), 'widthMm' => $page['widthMm'], 'heightMm' => $page['heightMm'],
             'orientation' => $page['heightMm'] >= $page['widthMm'] ? 'portrait' : 'landscape', 'direction' => $direction,
-            'sourceKind' => $clean['kind'], 'documentKind' => $analysis->documentKind, 'renderMode' => 'clean', 'renderModeChosenBy' => 'auto',
-            'background' => ['color' => $page['color'], 'asset' => null],
+            'sourceKind' => $clean['kind'], 'documentKind' => $analysis->documentKind, 'renderMode' => $page['renderMode'] ?? 'clean', 'renderModeChosenBy' => $clean['modeChosenBy'] ?? 'auto',
+            'background' => ['color' => $page['color'], 'asset' => $page['background'] ?? null],
             'source' => $source + ['corners' => $clean['corners'], 'cornersChosenBy' => $clean['chosenBy'], 'homography' => array_map(fn (float $v, int $i): float => round($v * $k[intdiv($i, 3)], 12), $clean['matrix'], array_keys($clean['matrix']))],
             'selfCheck' => null, 'elements' => $elements,
         ], $this->placed($elements, $lines, $layout));
@@ -184,7 +196,7 @@ final class DocumentBuilder
                 foreach ($e['body']['lines'] ?? [] as $line) {
                     $visible[] = array_map(fn (array $t): array => [$t['id'], $t['text']], $line['tokens']);
                 }
-                $visible[] = [$e['id'], $e['hidden'], $e['asset'] ?? null];
+                $visible[] = [$e['id'], $e['hidden'], $e['asset'] ?? null, ...(isset($e['checked']) ? [$e['checked']] : [])];
             }
         }
 
@@ -284,7 +296,7 @@ final class DocumentBuilder
 
                 return $t;
             }, $l['tokens']);
-            $out[] = ['baselineMm' => round($l['fit']['baseline'] - $box['y'], 3), 'widthMm' => round($l['fit']['width'], 3), 'tokens' => $tokens];
+            $out[] = ['baselineMm' => round($l['fit']['baseline'] - $box['y'], 3), 'widthMm' => round($l['fit']['width'], 3), 'tokens' => $tokens] + (abs($l['fit']['spacing'] ?? 0) > .001 ? ['wordSpacingMm' => round($l['fit']['spacing'], 4)] : []);
         }
 
         return [
@@ -292,7 +304,7 @@ final class DocumentBuilder
             'align' => $side === 'center' ? 'center' : (($side === 'right') === ($direction === 'rtl') ? 'start' : 'end'),
             'verticalAlign' => 'middle',
             'style' => ['fontFamily' => $family, 'originalFont' => null, 'fontSizePt' => round($f['sizeMm'] * 72 / 25.4, 3), 'fontWeight' => $f['weight'], 'italic' => false, 'underline' => false, 'color' => $lines[0]['color'] ?? '#1a1a1a', 'letterSpacingPt' => 0],
-            'lineHeightMm' => round($f['sizeMm'] * 1.5, 3), 'lines' => $out,
+            'lineHeightMm' => round(count($lines) > 1 && $lines[0]['fit'] ? (end($lines)['fit']['baseline'] - $lines[0]['fit']['baseline']) / (count($lines) - 1) : $f['sizeMm'] * 1.5, 3), 'lines' => $out,
             'fit' => ['mode' => 'auto', 'scale' => 1, 'extendMm' => ['left' => 0, 'right' => 0], 'overflow' => false],
         ];
     }

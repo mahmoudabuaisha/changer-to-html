@@ -12,7 +12,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('document_id')->constrained()->cascadeOnDelete();
             $table->unsignedInteger('revision');
-            $table->string('reason', 16); // converted | auto | manual | restore | corners | reconvert
+            $table->string('reason', 16); // converted | auto | manual | restore | corners | mode | reconvert
             $table->binary('model');      // gzip
             $table->timestamp('created_at');
             $table->unique(['document_id', 'revision']);

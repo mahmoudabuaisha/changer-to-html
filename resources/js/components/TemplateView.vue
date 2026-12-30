@@ -83,7 +83,7 @@ function startDate(tpl: Template, key: string): string { const v = runsOf(tpl.mo
       <section class="min-w-0 flex-1 overflow-auto p-4" :aria-label="t('preview')">
         <template v-if="shown">
           <!-- eslint-disable-next-line vue/no-v-html : pageHtml escapes every string; see render.ts -->
-          <div v-for="p in shown.pages" :key="p.id" class="mx-auto mb-6 bg-white shadow-sm last:mb-0" :class="{ 'opacity-60': noItems || result.error }" dir="ltr" :style="{ width: `calc(${p.widthMm}mm * ${zoom})`, height: `calc(${p.heightMm}mm * ${zoom})` }"><div class="origin-top-left" :style="{ transform: `scale(${zoom})` }" v-html="pageHtml(p, api.templateAsset(template.id))" /></div>
+          <div v-for="p in shown.pages" :key="p.id" class="mx-auto mb-6 bg-white shadow-sm last:mb-0" :class="{ 'opacity-60': noItems || result.error }" dir="ltr" :style="{ width: `calc(${p.widthMm}mm * ${zoom})`, height: `calc(${p.heightMm}mm * ${zoom})` }"><div class="origin-top-left" :style="{ transform: `scale(${zoom})` }" v-html="pageHtml(p, api.templateAsset(template.id), false)" /></div>
         </template>
       </section>
     </div>

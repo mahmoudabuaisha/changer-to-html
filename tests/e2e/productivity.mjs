@@ -137,9 +137,10 @@ await page.goto(url);
 const next = plain(await get('template').first().innerText());
 assert.ok(!next.includes(`${number} `) && /\d/.test(next));
 await shot('m4-10-library');
-await get('template-remove').first().click();
+const others = await get('template').count() - 1;
+await get('template').filter({ hasText: 'فاتورة شهرية' }).first().locator('[data-test=template-remove]').click();
 await get('template-remove-yes').click();
-await page.locator('[data-test=template]').waitFor({ state: 'detached' });
+await page.waitForFunction((n) => document.querySelectorAll('[data-test=template]').length === n, others);
 step('invoice numbers count on, and a template can be deleted');
 
 assert.deepEqual(problems, []);
