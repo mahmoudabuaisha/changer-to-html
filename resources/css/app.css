@@ -1,0 +1,38 @@
+@import 'tailwindcss';
+
+/* Every colour in the interface is defined here once. */
+@theme {
+  --color-desk: #dfe3e6;
+  --color-panel: #fbfcfc;
+  --color-line: #cbd2d6;
+  --color-text: #1b2529;
+  --color-muted: #5b686e;
+  --color-act: #0b5f63;
+  --color-act-soft: #dcecec;
+  --color-warn: #9a5b00;
+  --color-warn-soft: #fbf0d9;
+  --color-bad: #a32a22;
+  --color-bad-soft: #f9e4e2;
+  --font-ui: 'IBM Plex Sans Arabic', 'Cairo', sans-serif;
+}
+
+@layer base {
+  html, body, #app { height: 100%; }
+  body { background: var(--color-desk); color: var(--color-text); font-family: var(--font-ui); }
+  :focus-visible { outline: 2px solid var(--color-act); outline-offset: 2px; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: .4; }
+}
+
+@layer components {
+  .btn { @apply inline-flex items-center gap-2 rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium hover:border-act; }
+  .btn-main { @apply border-act bg-act text-white hover:opacity-90; }
+}
+
+/* Editor marks live outside the page renderer, so they can never reach an export. */
+.editing [data-t] { cursor: pointer; border-radius: 1px; }
+.editing [data-t]:hover { background: rgb(11 95 99 / .13); }
+.editing [data-t].is-doubtful { text-decoration: underline 1.5px #c77700; text-underline-offset: 3px; }
+.editing [data-t].is-selected { outline: 2px solid var(--color-act); outline-offset: 1px; background: rgb(11 95 99 / .1); }
+.editing [data-t].is-typing { cursor: text; background: #fff; color: #111; outline: 2px solid var(--color-act); }
+.editing .el.is-overflow { box-shadow: 0 0 0 1.5px var(--color-bad); }

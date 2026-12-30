@@ -1,0 +1,101 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Documents\Analysis;
+use App\Documents\ClaudeAnalyzer;
+use App\Documents\DocumentAnalyzer;
+use App\Documents\LocalAnalyzer;
+use App\Documents\PipelineException;
+use Illuminate\Support\Facades\File;
+use Symfony\Component\Process\Process;
+use Tests\TestCase;
+
+/** Request shape and failure handling only, against a local stand-in server. */
+class ClaudeAnalyzerTest extends TestCase
+{
+    private const LAYOUT = ['segments' => [['id' => 's1'], ['id' => 's2']], 'sheets' => ['sheet-1.png']];
+
+    private Process $server;
+
+    private string $dir;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->dir = storage_path('claude');
+        File::ensureDirectoryExists($this->dir);
+        copy(base_path('samples/images/invoice-en.png'), "{$this->dir}/page.png");
+        copy(base_path('samples/images/invoice-en.png'), "{$this->dir}/sheet-1.png");
+        $port = random_int(20000, 40000);
+        $this->server = new Process([PHP_BINARY, '-S', "127.0.0.1:$port", base_path('tests/fixtures/fake_claude.php')], env: ['FAKE_DIR' => $this->dir]);
+        $this->server->start();
+        $this->server->waitUntil(fn (string $type, string $out): bool => str_contains($out, 'started'));
+        config(['documents.claude.key' => 'test-key', 'documents.claude.base_url' => "http://127.0.0.1:$port"]);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->server->stop(0);
+        parent::tearDown();
+    }
+
+    private function read(string $mode = 'ok'): Analysis
+    {
+        file_put_contents("{$this->dir}/mode", $mode);
+
+        return $this->app->make(ClaudeAnalyzer::class)->analyze(self::LAYOUT, $this->dir);
+    }
+
+    public function test_request_and_reply(): void
+    {
+        $a = $this->read();
+        $sent = json_decode((string) file_get_contents("{$this->dir}/request.json"), true);
+
+        $this->assertStringStartsWith('/v1/messages', $sent['path']);
+        $this->assertSame('Bearer test-key', $sent['key']);
+        $this->assertSame(config('documents.claude.model'), $sent['body']['model']);
+        $this->assertTrue($sent['body']['stream']);
+        $this->assertSame('json_schema', $sent['body']['output_config']['format']['type']);
+        $this->assertSame(['image', 'image', 'text'], array_column($sent['body']['messages'][0]['content'], 'type'));
+        $this->assertSame('image/png', $sent['body']['messages'][0]['content'][0]['source']['media_type']);
+        [$w, $h] = getimagesize("{$this->dir}/vision.png");
+        $this->assertLessThanOrEqual(4784, ceil($w / 28) * ceil($h / 28));
+
+        $this->assertSame('رقم 5', $a->lines['s1']['text']);
+        $this->assertNull($a->lines['s2']['text'], 'a region Claude skipped is unreadable, not invented');
+        $this->assertArrayNotHasKey('s99', $a->lines);
+        $this->assertSame([1000, 50], [$a->inputTokens, $a->outputTokens]);
+    }
+
+    public function test_failures_have_clear_codes(): void
+    {
+        foreach (['401' => 'api_key_rejected', 'refusal' => 'api_refused', 'cut' => 'api_incomplete'] as $mode => $code) {
+            try {
+                $this->read((string) $mode);
+                $this->fail("$mode should fail");
+            } catch (PipelineException $e) {
+                $this->assertSame($code, $e->getMessage());
+            }
+        }
+    }
+
+    public function test_a_missing_key_never_falls_back_to_other_credentials(): void
+    {
+        config(['documents.claude.key' => null]);
+        $this->expectExceptionMessage('api_key_rejected');
+        try {
+            $this->read();
+        } finally {
+            $this->assertFileDoesNotExist("{$this->dir}/request.json");
+        }
+    }
+
+    public function test_choice_of_analyzer(): void
+    {
+        config(['documents.analyzer' => 'auto']);
+        $this->assertInstanceOf(ClaudeAnalyzer::class, $this->app->make(DocumentAnalyzer::class));
+        config(['documents.claude.key' => '']);
+        $this->assertInstanceOf(LocalAnalyzer::class, $this->app->make(DocumentAnalyzer::class));
+    }
+}

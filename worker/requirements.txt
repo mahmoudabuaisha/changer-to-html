@@ -1,0 +1,9 @@
+opencv-python-headless>=4.10,<6
+numpy
+pytesseract
+onnxruntime
+pyyaml
+python-bidi
+pikepdf
+pypdfium2
+pillow

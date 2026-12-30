@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Installs everything the tool needs. Safe to run again. Linux, macOS, or Windows through WSL2.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+missing=()
+for c in php composer node npm python3 tesseract curl; do command -v "$c" >/dev/null || missing+=("$c"); done
+if [ ${#missing[@]} -gt 0 ]; then
+  echo "Missing: ${missing[*]}"
+  echo "Ubuntu/Debian: sudo apt install php8.3-cli php8.3-sqlite3 php8.3-mbstring php8.3-xml php8.3-curl composer nodejs npm python3-venv tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng curl"
+  echo "macOS: brew install php composer node python tesseract tesseract-lang"
+  exit 1
+fi
+for l in ara eng; do tesseract --list-langs 2>&1 | grep -qx "$l" || { echo "Tesseract has no '$l' language. Install tesseract-ocr-$l (macOS: tesseract-lang)."; exit 1; }; done
+node -e 'const [a,b]=process.versions.node.split(".").map(Number);if(a<22||(a===22&&b<18)){console.error("Node 22.18 or newer is needed.");process.exit(1)}'
+
+composer install --no-interaction --no-dev --optimize-autoloader
+npm ci
+# Set CHROMIUM_PATH to use a Chromium you already have.
+[ -n "${CHROMIUM_PATH:-}" ] || npx playwright install chromium
+npm run build
+
+[ -d worker/.venv ] || python3 -m venv worker/.venv
+worker/.venv/bin/python -m pip install --quiet -r worker/requirements.txt
+
+# Arabic recognition model, about 8 MB. The checksum guards against a changed or damaged download.
+base=https://huggingface.co/PaddlePaddle/arabic_PP-OCRv5_mobile_rec_onnx/resolve/main
+mkdir -p worker/models
+[ -f worker/models/rec.onnx ] || curl -fL --retry 3 -o worker/models/rec.onnx "$base/inference.onnx"
+[ -f worker/models/rec.yml ] || curl -fL --retry 3 -o worker/models/rec.yml "$base/inference.yml"
+worker/.venv/bin/python - worker/models.sha256 <<'PY'
+import hashlib, pathlib, sys
+for line in open(sys.argv[1]):
+    want, name = line.split()
+    p = pathlib.Path('worker/models', name)
+    if hashlib.sha256(p.read_bytes()).hexdigest() != want:
+        p.unlink()
+        sys.exit(f'{name} did not match its checksum and was removed. Run ./install again.')
+PY
+
+[ -f .env ] || cp .env.example .env
+grep -q '^APP_KEY=base64' .env || php artisan key:generate --force
+touch database/database.sqlite
+php artisan migrate --force
+echo "Done. Add ANTHROPIC_API_KEY to .env if you want Claude to read documents, then run ./start"

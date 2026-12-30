@@ -1,0 +1,42 @@
+/**
+ * The document model, mirroring docs/schema/document.schema.json.
+ *
+ * - Money is an integer in the currency's minor units, never a float.
+ * - Dates are ISO 8601 plus the pattern they were written in.
+ * - Geometry is millimetres from the page's top-left corner in both directions.
+ * - Statuses are machine values; labels live in the UI.
+ */
+export type Direction = 'rtl' | 'ltr';
+export type Language = 'ar' | 'en' | 'mixed' | 'none';
+export type Digits = 'latin' | 'arabic_indic' | 'extended_arabic_indic';
+export interface Box { x: number; y: number; w: number; h: number }
+export type Point = [number, number];
+export type Quad = [Point, Point, Point, Point];
+export interface Stroke { color: string; widthMm: number; style: 'solid' | 'dashed' | 'dotted' | 'double' | 'none' }
+export interface TextStyle { fontFamily: string; originalFont: string | null; fontSizePt: number; fontWeight: number; italic: boolean; underline: boolean; color: string; letterSpacingPt: number }
+export interface BoxStyle { fill: string | null; opacity: number; borderTop: Stroke | null; borderRight: Stroke | null; borderBottom: Stroke | null; borderLeft: Stroke | null; radiusMm: number; paddingMm: [number, number, number, number] }
+export interface NumberFormat { digits: Digits; decimalSeparator: string; groupSeparator: string; fractionDigits: number; negative: 'minus_before' | 'minus_after' | 'parentheses'; unitPosition: 'before' | 'after' | 'none'; unitSpace: boolean }
+export interface Decimal { unscaled: number; scale: number }
+export type Value =
+  | { type: 'money'; amountMinor: number; extraDigits: number; currency: string; format: NumberFormat }
+  | { type: 'number' | 'percent'; decimal: Decimal; format: NumberFormat }
+  | { type: 'date'; iso: string | null; candidates: string[]; displayPattern: string; digits: Digits; monthNames: 'none' | 'ar_levant' | 'ar_gulf' | 'en' }
+  | { type: 'code'; normalized: string; checksum: 'valid' | 'invalid' | 'not_applicable' };
+export type Review = 'ok' | 'doubtful' | 'unreadable' | 'accepted' | 'corrected';
+export interface Reading { source: 'pdf_text' | 'ocr' | 'vision' | 'vision_crop'; text: string | null; confidence: number | null }
+export interface Evidence { region: Quad | null; originalText: string | null; confidence: number; readings: Reading[]; disagreement: boolean; alternatives: string[]; review: Review }
+export type TokenKind = 'word' | 'number' | 'money' | 'percent' | 'date' | 'code' | 'symbol' | 'placeholder';
+export interface Token { id: string; kind: TokenKind; text: string; spaceAfter: boolean; direction: Direction; language: Language; value: Value | null; role: string | null; style?: Partial<TextStyle>; evidence: Evidence; templateField: string | null }
+export interface Line { baselineMm: number; widthMm: number; tokens: Token[] }
+export interface Fit { mode: 'auto' | 'wrap' | 'fixed'; scale: number; extendMm: { left: number; right: number }; overflow: boolean }
+export interface TextBody { direction: Direction; align: 'start' | 'center' | 'end' | 'justify'; verticalAlign: 'top' | 'middle' | 'bottom'; style: TextStyle; lineHeightMm: number; lines: Line[]; fit: Fit }
+interface Base { id: string; box: Box; originalBox: Box | null; rotationDeg: number; z: number; locked: boolean; hidden: boolean; style: BoxStyle; role: string | null; evidence: Evidence }
+export interface TextElement extends Base { type: 'text'; body: TextBody }
+export interface CellElement extends Base { type: 'cell'; tableId: string; rowId: string; columnId: string; rowSpan: number; columnSpan: number; body: TextBody }
+export interface TableElement extends Base { type: 'table'; direction: Direction; columns: { id: string; widthMm: number; role: string | null }[]; rows: { id: string; heightMm: number; kind: 'header' | 'item' | 'summary' | 'other' }[]; repeatHeader: boolean }
+export interface ImageElement extends Base { type: 'image' | 'signature' | 'stamp' | 'qr'; asset: string; crop: Box | null }
+export interface LineElement extends Base { type: 'line'; from: Point; to: Point; stroke: Stroke }
+export interface ShapeElement extends Base { type: 'shape'; shape: 'rect' | 'ellipse' | 'path'; svgPath: string | null; stroke: Stroke | null }
+export type Element = TextElement | CellElement | TableElement | ImageElement | LineElement | ShapeElement;
+export interface Page { id: string; widthMm: number; heightMm: number; direction: Direction; background: { color: string; asset: string | null }; source: { originalImage: string; cleanImage: string }; elements: Element[] }
+export interface DocumentModel { schemaVersion: 1; id: string; revision: number; title: string; language: Language; direction: Direction; currency: { code: string; minorDigits: number; display: string } | null; contentHash: string; convertedContentHash: string; fontSubstitutions: { original: string; used: string }[]; pages: Page[]; formulas: unknown[] }

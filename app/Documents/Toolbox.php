@@ -1,0 +1,43 @@
+<?php
+
+namespace App\Documents;
+
+use Illuminate\Support\Facades\Process;
+
+/** Runs the Python and Node helpers. Their output can contain document text, so it is never logged. */
+class Toolbox
+{
+    private const KNOWN = ['unreadable_image', 'image_too_small'];
+
+    /** @param list<string> $args */
+    public function python(string $script, array $args): string
+    {
+        return $this->run([config('documents.python'), base_path("worker/$script"), ...$args], null);
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     */
+    public function node(string $script, array $input): string
+    {
+        return $this->run([config('documents.node'), '--no-warnings', base_path("tools/$script")], json_encode($input, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+    }
+
+    /** @param list<string> $command */
+    private function run(array $command, ?string $input): string
+    {
+        // The API key must not reach helper processes.
+        $process = Process::timeout(240)->env(['OMP_THREAD_LIMIT' => '1', 'ANTHROPIC_API_KEY' => false]);
+        $result = ($input === null ? $process : $process->input($input))->run($command);
+        if ($result->failed()) {
+            foreach (self::KNOWN as $code) {
+                if (str_contains($result->errorOutput(), $code)) {
+                    throw new PipelineException($code);
+                }
+            }
+            throw new PipelineException('helper_failed');
+        }
+
+        return $result->output();
+    }
+}

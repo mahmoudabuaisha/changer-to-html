@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Starts the web server and the conversion worker. Ctrl+C stops both.
+set -euo pipefail
+cd "$(dirname "$0")"
+PORT="${PORT:-8000}"
+[ -f .env ] && [ -d public/build ] || { echo "Run ./install first."; exit 1; }
+export PHP_INI_SCAN_DIR=":$PWD/config/php" PHP_CLI_SERVER_WORKERS=4
+php artisan migrate --force --quiet
+mkdir -p storage/logs
+
+# Starts the worker again if it ever stops, and takes it down when this script ends.
+worker() {
+  child=
+  trap 'kill "$child" 2>/dev/null; exit 0' TERM
+  while true; do
+    php artisan queue:work --sleep=1 --tries=1 --timeout=900 --max-jobs=50 --quiet & child=$!
+    wait "$child" || sleep 2
+  done
+}
+trap 'kill "$WORKER" "$SERVER" 2>/dev/null; wait' EXIT
+trap 'exit 0' INT TERM
+worker & WORKER=$!
+( cd public && exec php -S "127.0.0.1:$PORT" ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php ) >storage/logs/server.log 2>&1 & SERVER=$!
+echo "http://127.0.0.1:$PORT"
+wait "$SERVER" || { tail -3 storage/logs/server.log; exit 1; }

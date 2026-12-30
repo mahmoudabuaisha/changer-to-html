@@ -1,0 +1,122 @@
+/**
+ * The only place that turns the document model into HTML. The editor, the PDF export and the
+ * self-check all call it, so what is edited is exactly what is exported.
+ *
+ * Every string from the document is escaped, colours are checked, and fonts come from a fixed list.
+ */
+import { fontStack } from './fonts.ts';
+import type { BoxStyle, CellElement, DocumentModel, Element, Line, Page, Stroke, TextBody, TextElement, Token } from './types.ts';
+
+const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const n = (v: number): string => String(Math.round(Number(v) * 10000) / 10000);
+const color = (c: string | null): string => (c && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c) ? c : 'transparent');
+const STROKES = new Set(['solid', 'dashed', 'dotted', 'double']);
+
+export type AssetUrl = (hash: string) => string;
+
+export const PAGE_CSS = `
+.pg{position:relative;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pg *{box-sizing:border-box;margin:0;padding:0}
+.pg .el{position:absolute}
+.pg .ln{position:absolute;top:0;line-height:0;white-space:pre;font-kerning:normal}
+.pg .ln i{display:inline-block;width:0}
+.pg img{display:block;width:100%;height:100%}`;
+
+/**
+ * Runs whose direction differs from the line are isolated as a whole, so a phone number or an
+ * English phrase keeps its order inside Arabic text. Words are never split.
+ */
+export function tokensHtml(tokens: Token[], direction: string): string {
+  let out = '';
+  for (let i = 0; i < tokens.length;) {
+    const isolate = tokens[i].direction !== direction;
+    let j = i;
+    let run = '';
+    while (j < tokens.length && (tokens[j].direction !== direction) === isolate) {
+      const t = tokens[j++];
+      const last = isolate && (j === tokens.length || tokens[j].direction === direction);
+      run += `<span data-t="${esc(t.id)}"${tokenStyle(t)}>${esc(t.text)}</span>${t.spaceAfter && !last ? ' ' : ''}`;
+    }
+    out += isolate ? `<bdi dir="${tokens[i].direction === 'rtl' ? 'rtl' : 'ltr'}">${run}</bdi>${tokens[j - 1].spaceAfter ? ' ' : ''}` : run;
+    i = j;
+  }
+  return out;
+}
+
+function tokenStyle(t: Token): string {
+  const s = t.style;
+  if (!s) return '';
+  const css = [
+    s.color && `color:${color(s.color)}`,
+    s.fontWeight && `font-weight:${n(s.fontWeight)}`,
+    s.underline && 'text-decoration:underline',
+    s.fontFamily && `font-family:${fontStack(s.fontFamily)}`,
+  ].filter(Boolean).join(';');
+  return css ? ` style="${esc(css)}"` : '';
+}
+
+export function lineHtml(line: Line, body: TextBody, padding: [number, number]): string {
+  const align = body.align === 'justify' ? 'start' : body.align;
+  const { left, right } = body.fit.extendMm;
+  return `<div class="ln" style="left:${n(padding[1] - left)}mm;right:${n(padding[0] - right)}mm;text-align:${align}"><i style="height:${n(line.baselineMm)}mm"></i>${tokensHtml(line.tokens, body.direction)}</div>`;
+}
+
+export function bodyCss(body: TextBody): string {
+  const s = body.style;
+  return `font-family:${fontStack(s.fontFamily)};font-size:${n(s.fontSizePt * body.fit.scale)}pt;font-weight:${n(s.fontWeight)};color:${color(s.color)};letter-spacing:${n(s.letterSpacingPt)}pt${s.italic ? ';font-style:italic' : ''}${s.underline ? ';text-decoration:underline' : ''}`;
+}
+
+const place = (e: Element): string =>
+  `left:${n(e.box.x)}mm;top:${n(e.box.y)}mm;width:${n(e.box.w)}mm;height:${n(e.box.h)}mm${e.rotationDeg ? `;transform:rotate(${n(e.rotationDeg)}deg)` : ''}`;
+
+function textHtml(e: TextElement | CellElement): string {
+  const [, right, , left] = e.style.paddingMm;
+  return `<div class="el" data-e="${esc(e.id)}" dir="${e.body.direction === 'rtl' ? 'rtl' : 'ltr'}" style="${esc(`${place(e)};${bodyCss(e.body)}`)}">${e.body.lines.map((l) => lineHtml(l, e.body, [right, left])).join('')}</div>`;
+}
+
+function rule(x: number, y: number, w: number, h: number, s: Stroke, horizontal: boolean): string {
+  if (!STROKES.has(s.style)) return '';
+  const side = horizontal ? 'top' : 'left';
+  return `<div class="el" style="left:${n(x)}mm;top:${n(y)}mm;width:${n(w)}mm;height:${n(h)}mm;border-${side}:${n(s.widthMm)}mm ${s.style} ${color(s.color)}"></div>`;
+}
+
+/** Borders are centred on the grid lines, so neighbouring cells draw the same stroke in the same place. */
+function borders(e: Element, s: BoxStyle): string {
+  const { x, y, w, h } = e.box;
+  const edge = (k: Stroke | null, horizontal: boolean, at: number): string => {
+    if (!k) return '';
+    const half = k.widthMm / 2;
+    return horizontal ? rule(x - half, at - half, w + k.widthMm, k.widthMm, k, true) : rule(at - half, y - half, k.widthMm, h + k.widthMm, k, false);
+  };
+  return edge(s.borderTop, true, y) + edge(s.borderBottom, true, y + h) + edge(s.borderLeft, false, x) + edge(s.borderRight, false, x + w);
+}
+
+export function pageHtml(page: Page, asset: AssetUrl): string {
+  const shown = page.elements.filter((e) => !e.hidden);
+  const fills: string[] = [];
+  const strokes: string[] = [];
+  const texts: string[] = [];
+  for (const e of [...shown].sort((a, b) => a.z - b.z)) {
+    if (e.style.fill) fills.push(`<div class="el" style="${esc(place(e))};background:${color(e.style.fill)};border-radius:${n(e.style.radiusMm)}mm;opacity:${n(e.style.opacity)}"></div>`);
+    strokes.push(borders(e, e.style));
+    if (e.type === 'line') {
+      const [x1, y1] = e.from;
+      const [x2, y2] = e.to;
+      const horizontal = Math.abs(y1 - y2) <= Math.abs(x1 - x2);
+      const half = e.stroke.widthMm / 2;
+      strokes.push(horizontal ? rule(Math.min(x1, x2), y1 - half, Math.abs(x2 - x1), e.stroke.widthMm, e.stroke, true) : rule(x1 - half, Math.min(y1, y2), e.stroke.widthMm, Math.abs(y2 - y1), e.stroke, false));
+    } else if (e.type === 'text' || e.type === 'cell') {
+      texts.push(textHtml(e));
+    } else if (e.type === 'image' || e.type === 'signature' || e.type === 'stamp' || e.type === 'qr') {
+      fills.push(`<div class="el" data-e="${esc(e.id)}" style="${esc(place(e))}"><img alt="" src="${esc(asset(e.asset))}"></div>`);
+    }
+  }
+  return `<section class="pg" data-page="${esc(page.id)}" style="width:${n(page.widthMm)}mm;height:${n(page.heightMm)}mm;background:${color(page.background.color)}">${fills.join('')}${strokes.join('')}${texts.join('')}</section>`;
+}
+
+/** A complete file with nothing to load and no scripts. */
+export function standaloneHtml(doc: DocumentModel, asset: AssetUrl, fontCss: string): string {
+  const { widthMm, heightMm } = doc.pages[0];
+  return `<!doctype html><html lang="${doc.language === 'en' ? 'en' : 'ar'}" dir="${doc.direction === 'rtl' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>${fontCss}
+@page{size:${n(widthMm)}mm ${n(heightMm)}mm;margin:0}html,body{margin:0;padding:0}.pg{break-after:page}.pg:last-child{break-after:auto}${PAGE_CSS}</style></head><body>${doc.pages.map((p) => pageHtml(p, asset)).join('')}</body></html>`;
+}

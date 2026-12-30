@@ -1,0 +1,87 @@
+"""Measures an exported PDF against the original image and the sample truth. Usage: score.py NAME PDF MODEL_JSON [OUT_PNG]
+
+Reports position error of each word's ink, text accuracy of the model, silent errors in values, and
+whether the words copied from the PDF equal the words in the model.
+"""
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import unicodedata
+from collections import Counter
+
+import cv2
+import numpy as np
+import pypdfium2
+
+import ocr
+from compare_lib import lev
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def ink_box(gray, box, k):
+    x, y, w, h = (int(round(v * k)) for v in box)
+    roi = gray[max(0, y):y + h, max(0, x):x + w].astype(int)
+    if roi.size == 0:
+        return None
+    bg = np.median(np.concatenate([roi[0], roi[-1]]))
+    d = np.abs(roi - bg)
+    if d.max() < 40:
+        return None
+    ys, xs = np.where(d > .45 * d.max())
+    return np.array([xs.min(), ys.min(), xs.max(), ys.max()]) / k
+
+
+def main(name, pdf, model_path, out=None):
+    truth = json.loads((ROOT / f'samples/truth/{name}.json').read_text('utf-8'))
+    model = json.loads(pathlib.Path(model_path).read_text('utf-8'))
+    orig = cv2.imread(str(ROOT / f'samples/images/{name}.png'))
+    doc = pypdfium2.PdfDocument(pdf)
+    k = orig.shape[1] / 210
+    page = doc[0].render(scale=k * 25.4 / 72).to_numpy()[:, :, :3]
+    page = cv2.resize(page, (orig.shape[1], orig.shape[0]), interpolation=cv2.INTER_AREA) if page.shape != orig.shape else page
+    a, b = cv2.cvtColor(orig, cv2.COLOR_BGR2GRAY), cv2.cvtColor(page, cv2.COLOR_BGR2GRAY)
+
+    off = []
+    for l in truth['lines']:
+        box = (l['x'] + .4, l['y'] + .4, l['w'] - .8, l['h'] - .8)
+        p, q = ink_box(a, box, k), ink_box(b, box, k)
+        if p is not None and q is not None:
+            off.append((float(np.abs(p - q).max()), l['text']))
+        else:
+            off.append((99.0, l['text']))
+    off.sort(reverse=True)
+
+    lines, tokens = [], []
+    for e in model['pages'][0]['elements']:
+        for line in e.get('body', {}).get('lines', []):
+            tokens += line['tokens']
+            bx = e['box']
+            lines.append((''.join(t['text'] + (' ' if t['spaceAfter'] else '') for t in line['tokens']), bx['x'] + bx['w'] / 2, bx['y'] + line['baselineMm'] - 1, {t['evidence']['review'] for t in line['tokens']}, line['tokens']))
+    err = n = silent = flagged = 0
+    for l in truth['lines']:
+        hit = [m for m in lines if l['x'] - 1 <= m[1] <= l['x'] + l['w'] + 1 and l['y'] <= m[2] <= l['y'] + l['h']]
+        got = hit[0] if hit else ('', 0, 0, {'doubtful'}, [])
+        w = ocr.key(l['text'])
+        err += lev(w, ocr.key(got[0]))
+        n += len(w)
+        if ocr.key(got[0]) != w:
+            bad = got[3] <= {'ok'}
+            silent += bad
+            print(('   SILENT ' if bad else '   flagged '), l['text'], '->', got[0])
+    flagged = sum(t['evidence']['review'] != 'ok' for t in tokens)
+    norm = lambda s: re.sub('[\u200e\u200f\u202a-\u202e\u2066-\u2069]', '', s)
+    want = Counter(t['text'] for t in tokens if re.search('[\u0620-\u064a]', t['text']))
+    readers = {'pdfium': '\n'.join(p.get_textpage().get_text_range() for p in doc), 'poppler': subprocess.run(['pdftotext', pdf, '-'], capture_output=True, text=True).stdout}
+    copy = {r: sum((want & Counter(re.findall('[\u0620-\u064a\u064b-\u0652]+', norm(t)))).values()) for r, t in readers.items()}
+    vals = [o[0] for o in off]
+    print(f'{name}: max {vals[0]:.2f} mm ({off[0][1]}), median {np.median(vals):.2f} mm, over 1 mm {sum(v > 1 for v in vals)}/{len(vals)} | text {100 * (1 - err / n):.1f}% | silent {silent} | doubtful tokens {flagged}/{len(tokens)} | Arabic words copied {copy} of {sum(want.values())}')
+    if out:
+        gap = np.full((orig.shape[0], 40, 3), 90, np.uint8)
+        cv2.imwrite(out, np.hstack([orig, gap, page]))
+
+
+main(*sys.argv[1:])
