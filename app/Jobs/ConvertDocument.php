@@ -6,6 +6,7 @@ use App\Documents\DocumentBuilder;
 use App\Documents\ModelValidator;
 use App\Documents\PagePipeline;
 use App\Documents\PipelineException;
+use App\Documents\Proofreader;
 use App\Documents\Toolbox;
 use App\Documents\ValueParser;
 use App\Models\Document;
@@ -26,7 +27,7 @@ class ConvertDocument implements ShouldQueue
     /** @param int|null $page convert only this page again, from the corners the user chose */
     public function __construct(public int $documentId, public ?int $page = null) {}
 
-    public function handle(Toolbox $tools, PagePipeline $pipeline, DocumentBuilder $builder, ModelValidator $validator): void
+    public function handle(PagePipeline $pipeline, DocumentBuilder $builder, ModelValidator $validator, Toolbox $tools, Proofreader $proofreader): void
     {
         $doc = Document::find($this->documentId);
         if ($doc === null) {
@@ -34,7 +35,8 @@ class ConvertDocument implements ShouldQueue
         }
         try {
             $doc->update(['status' => 'working', 'step' => 'opening', 'error' => null, 'page' => $this->page ?? 0]);
-            $this->page === null ? $this->all($doc, $tools, $pipeline, $builder, $validator) : $this->one($doc, $this->page, $pipeline, $builder, $validator);
+            [$model, $before] = $this->page === null ? $this->all($doc, $tools, $pipeline, $builder) : $this->one($doc, $this->page, $pipeline, $builder);
+            $this->finish($doc, $model, $before, $validator, $tools, $proofreader);
         } catch (Throwable $e) {
             $this->stop($doc, $e instanceof PipelineException ? $e->getMessage() : 'unexpected');
             if (! $e instanceof PipelineException) {
@@ -47,7 +49,8 @@ class ConvertDocument implements ShouldQueue
         }
     }
 
-    private function all(Document $doc, Toolbox $tools, PagePipeline $pipeline, DocumentBuilder $builder, ModelValidator $validator): void
+    /** @return array{array<string, mixed>, null} */
+    private function all(Document $doc, Toolbox $tools, PagePipeline $pipeline, DocumentBuilder $builder): array
     {
         if (! is_file($doc->dir('pages.json'))) {
             $tools->python('intake.py', [$doc->originalPath(), $doc->dir()]);
@@ -70,11 +73,16 @@ class ConvertDocument implements ShouldQueue
         foreach ($infos as $i => $info) {
             $pages[] = $pipeline->build($doc, $doc->pageDir($i + 1), $i + 1, $info, $read[$i], $currency, 'p'.($i + 1).'x', fn (string $s) => $doc->update(['step' => $s, 'page' => $i + 1]));
         }
-        $this->finish($doc, $builder->document($pages, $currency, "doc_{$doc->id}", $doc->title, $infos), $validator);
+
+        return [$builder->document($pages, $currency, "doc_{$doc->id}", $doc->title, $infos), null];
     }
 
-    /** The other pages keep the user's edits. The old page is replaced only when the new one is complete. */
-    private function one(Document $doc, int $n, PagePipeline $pipeline, DocumentBuilder $builder, ModelValidator $validator): void
+    /**
+     * The other pages keep the user's edits. The old page is replaced only when the new one is complete.
+     *
+     * @return array{array<string, mixed>, callable(): void}
+     */
+    private function one(Document $doc, int $n, PagePipeline $pipeline, DocumentBuilder $builder): array
     {
         $model = json_decode($doc->model, true);
         $dir = $doc->nextDir($n);
@@ -90,16 +98,24 @@ class ConvertDocument implements ShouldQueue
         $model = $builder->sealed($model, $infos);
         // Edits on the other pages still count as changes to the original.
         $model['convertedContentHash'] = $edited ?? $model['convertedContentHash'];
-        $this->finish($doc, $model, $validator, function () use ($doc, $dir, $n): void {
+
+        return [$model, function () use ($doc, $dir, $n): void {
             File::deleteDirectory($doc->pageDir($n));
             File::moveDirectory($dir, $doc->pageDir($n));
-        });
+        }];
     }
 
     /** @param array<string, mixed> $model */
-    private function finish(Document $doc, array $model, ModelValidator $validator, ?callable $before = null): void
+    private function finish(Document $doc, array $model, ?callable $before, ModelValidator $validator, Toolbox $tools, Proofreader $proofreader): void
     {
-        $json = json_encode($model, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        $doc->update(['step' => 'verify']);
+        try {
+            $notes = $proofreader->notes($doc, $model);
+            $model = $notes === [] ? $model : ['languageNotes' => $notes] + $model;
+        } catch (PipelineException) {
+            // The document itself is complete. The spelling check can be asked for again in the editor.
+        }
+        $json = $tools->node('link.mjs', $model);
         if (! $validator->isValid($json)) {
             throw new PipelineException('invalid_model');
         }

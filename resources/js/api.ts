@@ -1,6 +1,6 @@
-import type { DocumentModel, Point } from './render/types.ts';
+import type { DocumentModel, LanguageNote, Point } from './render/types.ts';
 
-export interface Summary { id: number; title: string; analyzer: 'local' | 'claude'; status: 'queued' | 'working' | 'ready' | 'failed'; step: 'opening' | 'clean' | 'find' | 'read' | 'build' | 'check' | null; page: number; page_count: number; error: string | null; revision: number; cost_micro_usd: number; updated_at: string }
+export interface Summary { id: number; title: string; analyzer: 'local' | 'claude'; status: 'queued' | 'working' | 'ready' | 'failed'; step: 'opening' | 'clean' | 'find' | 'read' | 'build' | 'check' | 'verify' | null; page: number; page_count: number; error: string | null; revision: number; cost_micro_usd: number; updated_at: string }
 export class ApiError extends Error {}
 
 /** The only module that talks to the server. Errors carry a machine code; the UI translates it. */
@@ -24,6 +24,7 @@ export const api = {
   status: (id: number) => call<Summary>(`/${id}/status`),
   upload(file: File) { const body = new FormData(); body.append('file', file); return call<Summary>('', { method: 'POST', body }); },
   save: (id: number, model: DocumentModel) => call<{ revision: number }>(`/${id}`, { method: 'PUT', body: JSON.stringify(model), headers: { 'Content-Type': 'application/json' } }),
+  proofread: (id: number) => call<{ notes: LanguageNote[]; cost_micro_usd: number }>(`/${id}/proofread`, { method: 'POST' }),
   retry: (id: number) => call<Summary>(`/${id}/retry`, { method: 'POST' }),
   async pdf(id: number): Promise<Blob> {
     const res = await fetch(`/api/documents/${id}/pdf`).catch(() => { throw new ApiError('network'); });

@@ -17,6 +17,14 @@ class Document extends Model
         return $this->hasMany(DocumentChange::class);
     }
 
+    public function charge(int $in, int $out): void
+    {
+        if ($in + $out > 0) {
+            $c = config('documents.claude');
+            $this->increment('input_tokens', $in, ['output_tokens' => $this->output_tokens + $out, 'cost_micro_usd' => $this->cost_micro_usd + (int) round($in * $c['input_price'] + $out * $c['output_price'])]);
+        }
+    }
+
     public function dir(string $file = ''): string
     {
         return storage_path("app/private/documents/{$this->id}".($file === '' ? '' : "/$file"));

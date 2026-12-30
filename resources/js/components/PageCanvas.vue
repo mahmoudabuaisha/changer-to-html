@@ -16,10 +16,14 @@ const tokenOf = (e: Event): HTMLElement | null => (e.target as HTMLElement).clos
 const find = (id: string | null): HTMLElement | null => (id ? root.value?.querySelector<HTMLElement>(`[data-t="${CSS.escape(id)}"]`) ?? null : null);
 
 function decorate(): void {
+  const wrong = new Set(store.findings.map((f) => f.token));
   for (const el of root.value?.querySelectorAll<HTMLElement>('[data-t]') ?? []) {
     const found = store.index.get(el.dataset.t!);
     const review = found?.token.evidence.review;
     el.classList.toggle('is-doubtful', review === 'doubtful' || review === 'unreadable');
+    el.classList.toggle('is-wrong', wrong.has(el.dataset.t!));
+    el.classList.toggle('is-changed', store.flashed.includes(el.dataset.t!));
+    el.classList.toggle('is-overridden', store.overridden.has(el.dataset.t!));
     el.classList.toggle('is-selected', el.dataset.t === store.selected);
   }
   for (const el of root.value?.querySelectorAll<HTMLElement>('[data-e]') ?? []) el.classList.toggle('is-overflow', store.overflows.includes(el.dataset.e!));
@@ -51,7 +55,7 @@ function startTyping(id: string): void {
 }
 
 onMounted(decorate);
-watch([html, () => store.selected, () => store.overflows, () => store.index], () => void nextTick(decorate));
+watch([html, () => store.selected, () => store.overflows, () => store.index, () => store.flashed], () => void nextTick(decorate));
 watch(() => store.selected, (id) => void nextTick(() => find(id)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })));
 defineExpose({ startTyping });
 </script>

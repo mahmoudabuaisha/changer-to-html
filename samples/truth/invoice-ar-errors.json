@@ -926,5 +926,10 @@
    "w": 179.999,
    "h": 8.024
   }
+ ],
+ "findings": [
+  "line_total",
+  "tax_amount",
+  "grand_total"
  ]
 }

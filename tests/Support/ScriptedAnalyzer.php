@@ -7,6 +7,7 @@ use App\Documents\Comparison;
 use App\Documents\DocumentAnalyzer;
 use App\Documents\LocalAnalyzer;
 use App\Documents\PipelineException;
+use App\Documents\Proofreading;
 
 /** Reads locally, but fails or reports differences on command, as a remote service might. */
 final class ScriptedAnalyzer implements DocumentAnalyzer
@@ -32,6 +33,11 @@ final class ScriptedAnalyzer implements DocumentAnalyzer
         }
 
         return (new LocalAnalyzer)->analyze($layout, $dir);
+    }
+
+    public function proofread(array $lines): Proofreading
+    {
+        return new Proofreading;
     }
 
     public function compare(string $original, string $rendered, array $lines): Comparison

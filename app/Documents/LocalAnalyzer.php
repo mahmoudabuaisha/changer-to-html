@@ -34,6 +34,12 @@ final class LocalAnalyzer implements DocumentAnalyzer
         return new Comparison;
     }
 
+    /** Spelling needs a language model. The interface says so instead of showing a clean result. */
+    public function proofread(array $lines): Proofreading
+    {
+        return new Proofreading;
+    }
+
     /** @param array<string, string> $r */
     public function pick(array $r): string
     {

@@ -54,9 +54,9 @@ faint('invoice-en', OUT / 'faint-en.jpg', -1.2)
 
 # Chromium stores joined Arabic letters in the wrong order. Copying gives wrong words, but they can be repaired.
 (OUT / 'raw-invoice-ar.pdf').rename(OUT / 'joined-letters-ar.pdf')
-for name in ('invoice-ar', 'invoice-mixed', 'invoice-en'):
+for name in ('invoice-ar', 'invoice-mixed', 'invoice-en', 'inclusive-ar'):
     src = OUT / ('joined-letters-ar.pdf' if name == 'invoice-ar' else f'raw-{name}.pdf')
-    subprocess.run([sys.executable, str(ROOT / 'worker/pdf_text.py'), str(src), str(OUT / f'digital-{name[8:]}.pdf'), name], check=True)
+    subprocess.run([sys.executable, str(ROOT / 'worker/pdf_text.py'), str(src), str(OUT / f'digital-{name.removeprefix("invoice-")}.pdf'), name], check=True)
 
 # A PDF whose letters look right but are named wrongly inside the file. Its text layer must be refused.
 def wrong_names(data):

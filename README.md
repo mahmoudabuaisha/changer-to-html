@@ -4,7 +4,7 @@
 
 أداة محلية لمستخدم واحد. تعطيها صورة فاتورة أو ملف PDF، فتبني منها نسخة HTML نظيفة بالشكل نفسه. تنقر أي كلمة أو مبلغ لتعدّله، ثم تصدّر PDF بنص عربي قابل للنسخ.
 
-**الحالة: المرحلة 2 من 6.** تعمل الآن مع PDF وصور الهاتف المائلة والمسح الباهت (PNG وJPG وWebP وHEIC)، وحتى 50 صفحة في الملف. فحص الأخطاء الحسابية وتحديث المجاميع تلقائيًا في المرحلة 3. راجع [الخطة](docs/PLAN.md) و[القرارات](docs/DECISIONS.md).
+**الحالة: المرحلة 3 من 6.** تعمل الآن مع PDF وصور الهاتف المائلة والمسح الباهت (PNG وJPG وWebP وHEIC)، وحتى 50 صفحة في الملف. وتفحص الحسابات والتواريخ والترقيم وتعرض ما تجده دون أن تغيّر شيئًا، ثم تحدّث المجاميع والمبلغ بالكلمات عندما تعدّل رقمًا. راجع [الخطة](docs/PLAN.md) و[القرارات](docs/DECISIONS.md).
 
 ## التشغيل
 
@@ -46,6 +46,7 @@ ANTHROPIC_API_KEY=
 | `app/Jobs/ConvertDocument.php` | خطوات التحويل. كل خطوة تُحفظ، وإعادة المحاولة تكمل من حيث توقفت |
 | `worker` | Python: فتح الملفات، وتقويم الصور، ونص PDF، وكشف الجداول، وOCR، والمقارنة بالأصل |
 | `resources/js/render` | تحويل النموذج إلى HTML. يستخدمه المحرر والتصدير معًا |
+| `resources/js/logic` | الحسابات: ربط الأرقام بالصيغ، وفحص الأخطاء، وإعادة الحساب، والمبلغ بالكلمات. أعداد صحيحة فقط، ويستخدمها المحرر وخطوة التحويل معًا |
 | `tools` | مطابقة الخطوط والتصدير عبر Chromium |
 | `docs/schema` | مخطط نموذج المستند |
 
@@ -55,7 +56,7 @@ ANTHROPIC_API_KEY=
 
 A local, single-user tool. Give it a photo or PDF of an invoice and it builds a clean HTML version that looks the same. Click any word or amount to change it, then export a PDF whose Arabic text copies correctly.
 
-**Status: milestone 2 of 6.** It handles PDFs, skewed phone photos and faint scans (PNG, JPG, WebP, HEIC), up to 50 pages per file. Arithmetic checks and automatic totals come in milestone 3.
+**Status: milestone 3 of 6.** It handles PDFs, skewed phone photos and faint scans (PNG, JPG, WebP, HEIC), up to 50 pages per file. It checks the sums, dates and numbering and reports what it finds without changing anything. When you edit a number, the totals and the amount in words follow.
 
 Run `./install` once, then `./start`, and open `http://127.0.0.1:8000`. On Windows use WSL2. Without a Claude key, documents are read locally with OCR and nothing is sent anywhere. With `ANTHROPIC_API_KEY` set in `.env`, page images go to the Claude API, where Anthropic keeps them for 30 days.
 

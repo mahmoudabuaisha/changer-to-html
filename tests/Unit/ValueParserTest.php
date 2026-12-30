@@ -39,6 +39,16 @@ class ValueParserTest extends TestCase
         $this->assertSame($code, $value['currency']);
     }
 
+    /** The editor parses typed text in TypeScript, so both parsers are held to one list. */
+    public function test_shared_list(): void
+    {
+        $minor = ['ILS' => 2, 'JOD' => 3];
+        foreach (json_decode((string) file_get_contents(__DIR__.'/../fixtures/values.json'), true) as $v) {
+            $currency = $v['currency'] ? ['code' => $v['currency'], 'minorDigits' => $minor[$v['currency']], 'display' => $v['currency']] : null;
+            $this->assertEquals([$v['kind'], $v['value']], ValueParser::parse($v['text'], $currency), "{$v['text']} in {$v['currency']}");
+        }
+    }
+
     public function test_an_amount_without_a_known_currency_stays_a_number(): void
     {
         $this->assertSame('number', ValueParser::parse('222.00', null)[0]);

@@ -43,6 +43,11 @@ final class ValueParser
             return ['date', $date];
         }
         $plain = strtr($text, self::digitMap());
+        if (preg_match('/^[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}$/', $plain)) {
+            $iban = str_replace(' ', '', $plain);
+
+            return ['code', ['checksum' => self::ibanIsValid($iban) ? 'valid' : 'invalid'] + self::code($iban)];
+        }
         if (preg_match('/^(\+?\d[\d\- ]{6,}\d)$/', $plain) && preg_match('/[+\-]/', $plain)) {
             return ['code', self::code(str_replace(' ', '', $plain))];
         }
@@ -54,6 +59,19 @@ final class ValueParser
         }
 
         return [preg_match('/^[\p{P}\p{S}]+$/u', $text) ? 'symbol' : 'word', null];
+    }
+
+    /** ISO 13616: the first four characters move to the end, letters become numbers, and the remainder of 97 is 1. */
+    private static function ibanIsValid(string $code): bool
+    {
+        $r = 0;
+        foreach (str_split(substr($code, 4).substr($code, 0, 4)) as $c) {
+            foreach (str_split(ctype_alpha($c) ? (string) (ord($c) - 55) : $c) as $d) {
+                $r = ($r * 10 + (int) $d) % 97;
+            }
+        }
+
+        return $r === 1;
     }
 
     /** @return array<string, mixed> */
@@ -68,7 +86,7 @@ final class ValueParser
      */
     private static function number(string $text, string $plain, ?array $currency): ?array
     {
-        if (! preg_match('/^(?<open>\()?(?<neg>-)?(?<before>[₪$€£])?(?<sp>\s?)(?<neg2>-)?(?<num>\d+(?:[.,٬٫\']\d+)*)(?<after>[₪$€£%٪])?(?<neg3>-)?(?<close>\))?$/u', $plain, $m)) {
+        if (! preg_match('/^(?<open>\()?(?<neg>-)?(?<before>[₪$€£%٪])?(?<sp>\s?)(?<neg2>-)?(?<num>\d+(?:[.,٬٫\']\d+)*)(?<after>[₪$€£%٪])?(?<neg3>-)?(?<close>\))?$/u', $plain, $m)) {
             return null;
         }
         $m += ['after' => '', 'neg3' => '', 'close' => ''];

@@ -40,7 +40,7 @@ final class PagePipeline
             $layout = File::json("$dir/layout.json");
             $analysis = $layout['segments'] === [] ? new Analysis([], 'ocr', 'other') : $this->analyzer->analyze($layout, $dir);
             File::put("$dir/reading.json", json_encode($analysis->toArray(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
-            $this->charge($doc, $analysis->inputTokens, $analysis->outputTokens);
+            $doc->charge($analysis->inputTokens, $analysis->outputTokens);
         }
 
         return Analysis::fromArray(File::json("$dir/reading.json"));
@@ -74,20 +74,11 @@ final class PagePipeline
         if ($built->segments !== []) {
             $step('check');
             [$built, $in, $out] = $this->check->run($built, $analysis, $make, $dir, $layout);
-            $this->charge($doc, $in, $out);
+            $doc->charge($in, $out);
         }
         $page = $built->page;
         File::put("$dir/built.json", json_encode($page, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
 
         return $page;
-    }
-
-    private function charge(Document $doc, int $in, int $out): void
-    {
-        if ($in + $out === 0) {
-            return;
-        }
-        $c = config('documents.claude');
-        $doc->increment('input_tokens', $in, ['output_tokens' => $doc->output_tokens + $out, 'cost_micro_usd' => $doc->cost_micro_usd + (int) round($in * $c['input_price'] + $out * $c['output_price'])]);
     }
 }

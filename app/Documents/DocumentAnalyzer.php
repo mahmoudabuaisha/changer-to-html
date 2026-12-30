@@ -23,4 +23,11 @@ interface DocumentAnalyzer
      * @param  array<string, string>  $lines  text of each region in the rebuilt page
      */
     public function compare(string $original, string $rendered, array $lines): Comparison;
+
+    /**
+     * Looks for spelling mistakes and names written in two ways. Arithmetic is never asked for.
+     *
+     * @param  array<string, string>  $lines  text by line id
+     */
+    public function proofread(array $lines): Proofreading;
 }

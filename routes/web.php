@@ -10,6 +10,7 @@ Route::prefix('api/documents')->controller(DocumentController::class)->whereNumb
     Route::get('{document}/status', 'status');
     Route::put('{document}', 'update');
     Route::post('{document}/retry', 'retry');
+    Route::post('{document}/proofread', 'proofread');
     Route::get('{document}/pages/{page}/{view}', 'image')->whereNumber('page')->whereIn('view', ['raw', 'clean']);
     Route::post('{document}/pages/{page}/corners', 'corners')->whereNumber('page');
     Route::get('{document}/pdf', 'pdf');

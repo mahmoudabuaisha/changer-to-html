@@ -37,13 +37,19 @@ await shot('2-editor');
 
 const id = await amount.getAttribute('data-t');
 const before = await at();
+const was = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.pg .el')].flatMap((e) => [...e.querySelectorAll('[data-t]')].map((t) => [t.dataset.t, e.textContent]))));
 await amount.dblclick();
 await page.keyboard.type('435.00');
 await page.keyboard.press('Enter');
 await page.locator(`.pg [data-t="${id}"]`, { hasText: '435.00' }).waitFor();
 const after = await at();
-for (const k of Object.keys(before)) if (k !== id) assert.deepEqual(after[k], before[k], `${k} moved`);
-step(`edit in place, ${Object.keys(before).length - 1} other items moved 0 px`);
+// The totals follow the edit, so elements whose own text changed are left out here. checks.mjs covers them.
+const words = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.pg .el')].flatMap((e) => [...e.querySelectorAll('[data-t]')].map((t) => [t.dataset.t, e.textContent]))));
+const now = await words();
+const same = Object.keys(before).filter((k) => now[k] === was[k]);
+assert.ok(same.length > 75, `${same.length}`);
+for (const k of same) assert.deepEqual(after[k], before[k], `${k} moved`);
+step(`edit in place, ${same.length} unedited items moved 0 px`);
 await saved();
 step('autosave');
 

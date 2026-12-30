@@ -16,6 +16,7 @@ export interface Stroke { color: string; widthMm: number; style: 'solid' | 'dash
 export interface TextStyle { fontFamily: string; originalFont: string | null; fontSizePt: number; fontWeight: number; italic: boolean; underline: boolean; color: string; letterSpacingPt: number }
 export interface BoxStyle { fill: string | null; opacity: number; borderTop: Stroke | null; borderRight: Stroke | null; borderBottom: Stroke | null; borderLeft: Stroke | null; radiusMm: number; paddingMm: [number, number, number, number] }
 export interface NumberFormat { digits: Digits; decimalSeparator: string; groupSeparator: string; fractionDigits: number; negative: 'minus_before' | 'minus_after' | 'parentheses'; unitPosition: 'before' | 'after' | 'none'; unitSpace: boolean }
+export interface Currency { code: string; minorDigits: number; display: string }
 export interface Decimal { unscaled: number; scale: number }
 export type Value =
   | { type: 'money'; amountMinor: number; extraDigits: number; currency: string; format: NumberFormat }
@@ -39,4 +40,10 @@ export interface LineElement extends Base { type: 'line'; from: Point; to: Point
 export interface ShapeElement extends Base { type: 'shape'; shape: 'rect' | 'ellipse' | 'path'; svgPath: string | null; stroke: Stroke | null }
 export type Element = TextElement | CellElement | TableElement | ImageElement | LineElement | ShapeElement;
 export interface Page { id: string; widthMm: number; heightMm: number; direction: Direction; background: { color: string; asset: string | null }; sourceKind: 'digital_pdf' | 'scan' | 'photo'; source: { originalImage: string; cleanImage: string; corners: Quad | null; cornersChosenBy: 'auto' | 'user'; homography: number[] | null }; selfCheck: { rounds: number; bestRound: number; score: number; remaining: { text: string; elementId: string | null }[] } | null; elements: Element[] }
-export interface DocumentModel { schemaVersion: 1; id: string; revision: number; title: string; language: Language; direction: Direction; currency: { code: string; minorDigits: number; display: string } | null; contentHash: string; convertedContentHash: string; fontSubstitutions: { original: string; used: string }[]; pages: Page[]; formulas: unknown[] }
+/** A ref with sign -1 subtracts the absolute value, so "-47.00" and "47.00" both work as a discount. A signed percentage applies to the product before it. */
+export type Ref = { token: string; sign?: 1 | -1 } | { column: string; tableId: string; sign?: 1 | -1 };
+export type Op = 'multiply' | 'sum' | 'subtract' | 'percent_of' | 'percent_within' | 'money_to_words';
+export interface Formula { id: string; target: string; op: Op; inputs: Ref[]; rounding: 'half_up' | 'half_even' | 'down'; enabled: boolean; overridden: boolean; words: { language: 'ar' | 'en'; prefix: string; suffix: string } | null }
+/** A remark from Claude about wording. It holds only while the word still reads the same. */
+export interface LanguageNote { tokenId: string; text: string; suggestion: string | null; note: string; kind: 'spelling' | 'name' }
+export interface DocumentModel { schemaVersion: 1; id: string; revision: number; title: string; language: Language; direction: Direction; currency: Currency | null; recalculation: 'on' | 'off'; ignoredFindings?: string[]; languageNotes?: LanguageNote[]; contentHash: string; convertedContentHash: string; fontSubstitutions: { original: string; used: string }[]; pages: Page[]; formulas: Formula[] }

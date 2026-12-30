@@ -98,6 +98,53 @@
       "items": {
         "$ref": "#/$defs/formula"
       }
+    },
+    "ignoredFindings": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 600
+      },
+      "uniqueItems": true,
+      "description": "Keys of findings the user chose to ignore. A key contains the values, so the finding returns when they change."
+    },
+    "languageNotes": {
+      "type": "array",
+      "description": "Spelling and naming remarks from Claude. Each one holds only while its token still has this text.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tokenId",
+          "text",
+          "suggestion",
+          "note",
+          "kind"
+        ],
+        "properties": {
+          "tokenId": {
+            "$ref": "#/$defs/id"
+          },
+          "text": {
+            "type": "string"
+          },
+          "suggestion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "spelling",
+              "name"
+            ]
+          }
+        }
+      }
     }
   },
   "$defs": {
@@ -2073,6 +2120,13 @@
           "properties": {
             "token": {
               "$ref": "#/$defs/id"
+            },
+            "sign": {
+              "enum": [
+                1,
+                -1
+              ],
+              "description": "-1 subtracts the absolute value. A signed percentage in multiply applies to the product before it."
             }
           }
         },
@@ -2089,6 +2143,13 @@
             },
             "tableId": {
               "$ref": "#/$defs/id"
+            },
+            "sign": {
+              "enum": [
+                1,
+                -1
+              ],
+              "description": "-1 subtracts the absolute value. A signed percentage in multiply applies to the product before it."
             }
           },
           "description": "Every item row's value in that column, so added rows are included automatically."
@@ -2121,8 +2182,10 @@
             "sum",
             "subtract",
             "percent_of",
+            "percent_within",
             "money_to_words"
-          ]
+          ],
+          "description": "percent_of: the first input is the rate, the rest form the base. percent_within: the same, when the base already contains the tax."
         },
         "inputs": {
           "type": "array",

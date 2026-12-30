@@ -6,7 +6,12 @@ namespace App\Documents;
 final class DocumentBuilder
 {
     /** One token may hold spaces only when it is a single value: a phone number or a written date. */
-    private const COMPOUND = '/\+?\d[\d\-]*(?: \d[\d\-]*)*-\d[\d\-]*(?: \d+)*|\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}|\S+/iu';
+    private const COMPOUND = '/(?-i:[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,3})?(?!\S))|\+?\d[\d\-]*(?: \d[\d\-]*)*-\d[\d\-]*(?: \d+)*|\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}|\S+/iu';
+
+    /** A wrong word is a nuisance; a wrong amount, date or account number is money. These need one engine to be sure as well. */
+    private const STRICT = ['money', 'number', 'percent', 'date', 'code'];
+
+    private const SURE = 0.7;
 
     private int $next = 0;
 
@@ -301,8 +306,8 @@ final class DocumentBuilder
     private function tokens(string $text, string $dir, array $segment, array $read, string $source, ?array $currency): array
     {
         $readings = array_column($segment['readings'], null, 'engine');
-        $percentMirrored = preg_match('/%\d/', implode(' ', array_column($readings, 'text'))) === 1;
-        $text = preg_replace('/(?<!\S)%(\d+(?:[.,]\d+)?)(?!\S)/u', '$1%', $text) ?? $text;
+        $percentMirrored = preg_match('/[%٪]\d/u', implode(' ', array_column($readings, 'text'))) === 1;
+        $text = preg_replace('/(?<!\S)([%٪])(\d+(?:[.,٫]\d+)?)(?!\S)/u', '$2$1', $text) ?? $text;
         $text = preg_replace('/(?<!\S)(\d+)\+(?!\S)/u', '+$1', $text) ?? $text;
         preg_match_all(self::COMPOUND, $text, $m);
 
@@ -358,6 +363,7 @@ final class DocumentBuilder
     {
         $want = array_map(Words::key(...), Words::split($piece));
         $seen = [];
+        $sure = $source === 'vision' ? 1 : 0;
         $all = array_map(Words::key(...), Words::split($read['text'] ?? ''));
         $vision = $source === 'vision' && array_diff($want, $all) === [];
         $rows = $source === 'vision' ? [['source' => 'vision', 'text' => $vision ? $piece : null, 'confidence' => null]] : [];
@@ -370,6 +376,7 @@ final class DocumentBuilder
             }
             $words = array_values($words);
             $seen[$engine] = $match;
+            $sure = max($sure, $match ? $r['confidence'] : 0);
             $rows[] = ['source' => $engine === 'pdf_text' ? 'pdf_text' : 'ocr', 'text' => $match ? $piece : (count(Words::split($r['text'])) === 1 ? $words[0] ?? null : null), 'confidence' => $r['confidence']];
             if (! $match && count(Words::split($r['text'])) === 1 && isset($words[0]) && count($want) === 1 && $words[0] !== '') {
                 $alternatives[] = $words[0];
@@ -380,6 +387,9 @@ final class DocumentBuilder
             : (int) ($seen['tesseract'] ?? false) + (int) (($seen['paddle'] ?? false) || ($seen['paddle_words'] ?? false)) + (int) $vision;
         if (isset($read['was']) && array_diff($want, array_map(Words::key(...), Words::split($read['was']))) !== []) {
             $votes = min($votes, 1); // the self-check changed this word after the first reading
+        }
+        if (in_array($kind, self::STRICT, true) && $sure < self::SURE) {
+            $votes = min($votes, 1);
         }
         $ambiguous = ($value['type'] ?? '') === 'date' && $value['iso'] === null;
         $review = $kind === 'placeholder' ? 'unreadable' : ($votes >= 2 && ! $ambiguous ? 'ok' : 'doubtful');

@@ -7,6 +7,8 @@ use App\Documents\ClaudeAnalyzer;
 use App\Documents\DocumentAnalyzer;
 use App\Documents\LocalAnalyzer;
 use App\Documents\PipelineException;
+use App\Models\Document;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
@@ -14,6 +16,8 @@ use Tests\TestCase;
 /** Request shape and failure handling only, against a local stand-in server. */
 class ClaudeAnalyzerTest extends TestCase
 {
+    use RefreshDatabase;
+
     private const LAYOUT = ['segments' => [['id' => 's1'], ['id' => 's2']], 'sheets' => ['sheet-1.png']];
 
     private Process $server;
@@ -76,6 +80,28 @@ class ClaudeAnalyzerTest extends TestCase
         $this->assertStringContainsString('s1: رقم 5', $content[2]['text']);
         $this->assertSame([['line' => 's1', 'note' => 'الرقم مختلف', 'corrected' => 'رقم 6'], ['line' => null, 'note' => 'ختم ناقص', 'corrected' => null]], $c->differences);
         $this->assertSame(1000, $c->inputTokens);
+    }
+
+    public function test_proofreading_keeps_only_remarks_about_words_on_the_page(): void
+    {
+        config(['documents.analyzer' => 'claude']);
+        $word = fn (string $id, string $text, string $kind): array => ['id' => $id, 'text' => $text, 'kind' => $kind];
+        $model = ['pages' => [['elements' => [['body' => ['lines' => [
+            ['tokens' => [$word('tk_1', 'فاتوره', 'word'), $word('tk_2', '435.00', 'money')]],
+            ['tokens' => [$word('tk_3', '12.00', 'money')]],
+        ]]], ['type' => 'line']]]]];
+        $doc = Document::create(['title' => 'x', 'file_hash' => 'h', 'analyzer' => 'claude', 'extension' => 'png', 'status' => 'ready', 'model' => json_encode($model)]);
+
+        $this->postJson("/api/documents/{$doc->id}/proofread")->assertOk()
+            ->assertExactJson(['notes' => [['tokenId' => 'tk_1', 'text' => 'فاتوره', 'suggestion' => 'فاتورة', 'note' => 'تاء مربوطة', 'kind' => 'spelling']], 'cost_micro_usd' => $doc->fresh()->cost_micro_usd]);
+        $this->assertGreaterThan(0, $doc->fresh()->cost_micro_usd);
+        $sent = json_decode((string) file_get_contents("{$this->dir}/request.json"), true)['body'];
+        $this->assertSame('l1: فاتوره 435.00', $sent['messages'][0]['content'][0]['text'], 'only text is sent, and only lines with words');
+
+        file_put_contents("{$this->dir}/mode", '401');
+        $this->postJson("/api/documents/{$doc->id}/proofread")->assertStatus(502)->assertJsonPath('message', 'api_key_rejected');
+        $doc->update(['analyzer' => 'local']);
+        $this->postJson("/api/documents/{$doc->id}/proofread")->assertStatus(409)->assertJsonPath('message', 'needs_key');
     }
 
     public function test_failures_have_clear_codes(): void

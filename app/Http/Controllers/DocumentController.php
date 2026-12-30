@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Documents\DocumentAnalyzer;
 use App\Documents\DocumentBuilder;
 use App\Documents\ModelValidator;
+use App\Documents\PipelineException;
+use App\Documents\Proofreader;
 use App\Documents\Toolbox;
 use App\Http\Requests\CornersRequest;
 use App\Http\Requests\StoreDocumentRequest;
@@ -105,6 +107,20 @@ class DocumentController extends Controller
 
             return response()->json(['revision' => $model['revision'], 'contentHash' => $model['contentHash'], 'changes' => count($changes)]);
         });
+    }
+
+    /** Asks again for spelling mistakes, on the text as it is saved now. */
+    public function proofread(Document $document, Proofreader $proofreader): JsonResponse
+    {
+        abort_unless($document->status === 'ready', 409, 'not_ready');
+        abort_unless($document->analyzer === 'claude', 409, 'needs_key');
+        try {
+            $notes = $proofreader->notes($document, json_decode($document->model, true));
+        } catch (PipelineException $e) {
+            abort(502, $e->getMessage());
+        }
+
+        return response()->json(['notes' => $notes, 'cost_micro_usd' => $document->cost_micro_usd]);
     }
 
     public function retry(Document $document): JsonResponse

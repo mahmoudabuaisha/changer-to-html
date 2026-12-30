@@ -12,6 +12,14 @@ $text = json_encode(['document_kind' => 'invoice', 'currency' => 'ILS', 'lines' 
 if (isset(json_decode((string) file_get_contents('php://input'), true)['output_config']['format']['schema']['properties']['differences'])) {
     $text = json_encode(['differences' => [['line' => 's1', 'note' => 'الرقم مختلف', 'corrected_text' => 'رقم 6'], ['line' => null, 'note' => 'ختم ناقص', 'corrected_text' => null]]], JSON_UNESCAPED_UNICODE);
 }
+if (isset(json_decode((string) file_get_contents('php://input'), true)['output_config']['format']['schema']['properties']['notes'])) {
+    $text = json_encode(['notes' => [
+        ['line' => 'l1', 'word' => 'فاتوره', 'suggestion' => 'فاتورة', 'note' => 'تاء مربوطة', 'kind' => 'spelling'],
+        ['line' => 'l1', 'word' => 'غائبة', 'suggestion' => 'x', 'note' => 'not on the page', 'kind' => 'spelling'],
+        ['line' => 'l1', 'word' => '435.00', 'suggestion' => '445.00', 'note' => 'numbers are not its business', 'kind' => 'spelling'],
+        ['line' => 'l77', 'word' => 'فاتوره', 'suggestion' => 'x', 'note' => 'no such line', 'kind' => 'spelling'],
+    ]], JSON_UNESCAPED_UNICODE);
+}
 $stop = $mode === 'refusal' ? 'refusal' : ($mode === 'cut' ? 'max_tokens' : 'end_turn');
 header('Content-Type: text/event-stream');
 foreach ([

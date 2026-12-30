@@ -6,6 +6,7 @@ import { useEditor } from '../stores/editor.ts';
 import type { Page } from '../render/types.ts';
 import CheckReport from './CheckReport.vue';
 import CornersDialog from './CornersDialog.vue';
+import FindingsPanel from './FindingsPanel.vue';
 import Inspector from './Inspector.vue';
 import LocaleSwitch from './LocaleSwitch.vue';
 import PageCanvas from './PageCanvas.vue';
@@ -26,9 +27,11 @@ const editPane = ref<HTMLElement>();
 const canvas = ref<InstanceType<typeof PageCanvas>[]>([]);
 
 const pages = computed(() => store.model?.pages ?? []);
+const analyzer = ref<'local' | 'claude'>('local');
 const inView = ref(1);
 const page = computed(() => pages.value[inView.value - 1] ?? pages.value[0] ?? null);
 const checked = computed(() => store.current?.page ?? page.value);
+const placeholders = computed(() => [...store.index.values()].filter((f) => f.token.kind === 'placeholder').length);
 const area = ref<[number, number, number, number] | null>(null);
 const untouched = ref<Record<string, boolean>>({});
 const adjusting = shallowRef<Page | null>(null); // kept as the store's own object, so its number can be found
@@ -64,6 +67,7 @@ async function open(): Promise<void> {
   await Promise.all([...families].flatMap((f) => [400, 700].map((w) => document.fonts.load(`${w} 16px "${f}"`, 'أب ab 12'))));
   store.load(props.docId, doc.model);
   store.revision = doc.revision;
+  analyzer.value = doc.analyzer;
 }
 
 /** One page is being converted again. The editor is covered until the new page is ready. */
@@ -86,7 +90,7 @@ async function reconverted(): Promise<void> {
 }
 
 async function exportPdf(force = false): Promise<void> {
-  if (!force && (store.doubts.length || store.overflows.length)) return void warning.value?.showModal();
+  if (!force && (store.doubts.length || store.overflows.length || store.findings.length)) return void warning.value?.showModal();
   exporting.value = true;
   error.value = null;
   try {
@@ -110,7 +114,7 @@ function key(e: KeyboardEvent): void {
   } else if (!typing && store.selected && e.key === 'Enter' && !(e.target as HTMLElement).closest('button')) {
     e.preventDefault();
     for (const c of canvas.value) c.startTyping(store.selected);
-  } else if (!typing && e.key === 'Escape') store.selected = null;
+  } else if (!typing && e.key === 'Escape') { store.selected = null; store.reviewing = false; }
 }
 const leaving = (e: BeforeUnloadEvent): void => { if (store.saveState !== 'saved') e.preventDefault(); };
 
@@ -172,7 +176,7 @@ onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEven
           </div>
         </section>
       </div>
-      <Inspector><CheckReport v-if="checked" :page="checked" :number="store.pageNumber(checked)" @area="area = $event" /></Inspector>
+      <Inspector><FindingsPanel :analyzer="analyzer" /><CheckReport v-if="checked" :page="checked" :number="store.pageNumber(checked)" @area="area = $event" /></Inspector>
     </div>
 
     <CornersDialog v-if="adjusting" :page="adjusting" :number="store.pageNumber(adjusting)" @close="adjusting = null" @started="reconverted" />
@@ -182,6 +186,8 @@ onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEven
 
     <dialog ref="warning" class="m-auto w-96 rounded-lg bg-panel p-6 text-text backdrop:bg-text/40">
       <h2 class="mb-3 text-lg font-bold">{{ t('warnTitle') }}</h2>
+      <p v-if="store.findings.length">{{ t('warnFindings') }} {{ store.findings.length }}</p>
+      <p v-if="placeholders">{{ t('warnPlaceholders') }} {{ placeholders }}</p>
       <p v-if="store.doubts.length">{{ t('warnDoubt') }} {{ store.doubts.length }}</p>
       <p v-if="store.overflows.length">{{ t('warnOverflow') }} {{ store.overflows.length }}</p>
       <div class="mt-5 flex justify-end gap-2">

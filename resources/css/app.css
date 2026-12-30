@@ -34,6 +34,9 @@
 .editing [data-t] { cursor: pointer; border-radius: 1px; }
 .editing [data-t]:hover { background: rgb(11 95 99 / .13); }
 .editing [data-t].is-doubtful { text-decoration: underline 1.5px #c77700; text-underline-offset: 3px; }
+.editing [data-t].is-wrong { background: rgb(163 42 34 / .13); box-shadow: 0 0 0 1px rgb(163 42 34 / .45); }
+.editing [data-t].is-overridden { text-decoration: underline 1.5px dashed #5b3fa0; text-underline-offset: 3px; }
+.editing [data-t].is-changed { background: rgb(11 95 99 / .28); transition: background .4s; }
 .editing [data-t].is-selected { outline: 2px solid var(--color-act); outline-offset: 1px; background: rgb(11 95 99 / .1); }
 .editing [data-t].is-typing { cursor: text; background: #fff; color: #111; outline: 2px solid var(--color-act); }
 .editing .el.is-overflow { box-shadow: 0 0 0 1.5px var(--color-bad); }

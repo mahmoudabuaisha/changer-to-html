@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Document;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Process;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /** Runs the real pipeline: OpenCV, both OCR engines, font fitting, PDF export. */
@@ -13,9 +14,10 @@ class ConversionTest extends TestCase
     use RefreshDatabase;
 
     /** @return array<string, mixed> */
-    private function convert(string $sample): array
+    private function convert(string $sample, string $file = ''): array
     {
-        $id = $this->post('/api/documents', ['file' => $this->upload("$sample.png", (string) file_get_contents(base_path("samples/images/$sample.png")))])->assertCreated()->json('id');
+        $file = $file ?: "images/$sample.png";
+        $id = $this->post('/api/documents', ['file' => $this->upload(basename($file), (string) file_get_contents(base_path("samples/$file")))])->assertCreated()->json('id');
         $doc = $this->getJson("/api/documents/$id")->assertOk()->json();
         $this->assertSame('ready', $doc['status'], (string) $doc['error']);
 
@@ -36,6 +38,23 @@ class ConversionTest extends TestCase
         }
 
         return $out;
+    }
+
+    /** @return array<string, array{string, string}> sample and file */
+    public static function checked(): array
+    {
+        return ['english mistakes' => ['checks-en', ''], 'arabic mistakes' => ['checks-ar', ''], 'tax per line' => ['line-tax-en', ''], 'arabic digits' => ['inclusive-ar', 'files/digital-inclusive-ar.pdf']];
+    }
+
+    /** Every planted mistake is reported, and nothing else. */
+    #[DataProvider('checked')]
+    public function test_planted_mistakes(string $sample, string $file): void
+    {
+        $model = $this->convert($sample, $file)['model'];
+        $this->assertNotEmpty($model['formulas']);
+        $found = json_decode(Process::input(json_encode($model))->run([config('documents.node'), '--no-warnings', base_path('tests/fixtures/findings.mjs')])->throw()->output(), true);
+        $planted = json_decode((string) file_get_contents(base_path("samples/truth/$sample.json")), true)['findings'];
+        $this->assertEqualsCanonicalizing($planted, array_column($found, 'kind'));
     }
 
     public function test_invoice_from_upload_to_edited_pdf(): void

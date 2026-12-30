@@ -1,5 +1,6 @@
 // Builds synthetic invoices (fictional data) as images, plus the truth read from the DOM.
-// Usage: node samples/src/make.mjs, then worker/.venv/bin/python samples/src/degrade.py
+// `findings` lists the mistakes planted in a sample. Without it the invoice is correct and nothing may be reported.
+// Usage: node samples/src/make.mjs [NAME…], then worker/.venv/bin/python samples/src/degrade.py
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,7 +39,7 @@ const ar = (bad) => ({ dir: 'rtl', font: 'Cairo', color: '#1f4e79', company: 'ش
     : [['المجموع الفرعي', L('1,947.00')], ['الخصم', L('-47.00')], ['ضريبة القيمة المضافة 16%', L('304.00')], ['الإجمالي المستحق', L('2,204.00')]],
   words: 'فقط ألفان ومئتان وأربعة شواكل لا غير', foot: 'شكرا لتعاملكم معنا. البضاعة المباعة ترد خلال سبعة أيام.' });
 const docs = {
-  'invoice-ar': ar(false), 'invoice-ar-errors': ar(true),
+  'invoice-ar': ar(false), 'invoice-ar-errors': { ...ar(true), findings: ['line_total', 'tax_amount', 'grand_total'] },
   'invoice-en': { dir: 'ltr', font: 'Plex', color: '#0f6b5c', company: 'Northfield Supplies Ltd', sub: '24 Harbour Road, Bristol', title: 'INVOICE',
     left: ['Invoice no: NF-20418', 'Issue date: 17 March 2026', 'Due date: 16 April 2026'], right: ['Bill to: Alder Research Group', 'Phone: +44 117 496 0312', 'Email: accounts@alder.example'],
     head: ['#', 'Description', 'Qty', 'Unit price', 'Amount'], rows: [['1', 'Laboratory glassware set', 4, '$86.50', '$346.00'], ['2', 'Nitrile gloves, box of 100', 25, '$7.20', '$180.00'], ['3', 'Digital thermometer', 6, '$31.75', '$190.50']],
@@ -47,13 +48,32 @@ const docs = {
     left: [`رقم Invoice No: ${L('RC-7731')}`, `التاريخ Date: ${L('09/02/2026')}`], right: ['العميل Client: Blue Olive Ltd', `البريد Email: ${L('info@blueolive.example')}`],
     head: ['البند Item', 'الكمية Qty', 'السعر Price', 'المجموع Total'], rows: [['استضافة Cloud Hosting', 12, L('45.000'), L('540.000')], ['تصميم شعار Logo', 1, L('220.500'), L('220.500')], ['دعم فني Support', 8, L('15.250'), L('122.000')]],
     sums: [['المجموع Subtotal', L('882.500')], ['ضريبة VAT 16%', L('141.200')], ['الإجمالي Total JOD', L('1,023.700')]], words: 'فقط ألف وثلاثة وعشرون دينارا وسبعمئة فلس', foot: 'شكرا لكم Thank you' },
+  'checks-en': { dir: 'ltr', font: 'Plex', color: '#3d4a7a', company: 'Harbour Print Ltd', sub: '8 Quay Street, Leith', title: 'INVOICE',
+    left: ['Invoice no: HP-3391', 'Issue date: 17 March 2026', 'Due date: 2 March 2026'], right: ['Bill to: Fernway School', 'IBAN: GB82 WEST 1234 5698 7654 33'],
+    head: ['#', 'Description', 'Qty', 'Unit price', 'Amount'], rows: [['1', 'Toner cartridge', 4, '$62.00', '$248.00'], ['2', 'Copy paper, box', 10, '$18.50', '$185.00'], ['3', 'Copy paper, box', 10, '$18.50', '$185.00'], ['5', 'Label printer', 1, '$129.90', '$129.90']],
+    sums: [['Subtotal', '$747.90'], ['Discount 10%', '-$70.00'], ['VAT 20%', '$135.58'], ['Total due', '$813.48']], words: 'Eight hundred thirteen US dollars and eighty-four cents only', foot: 'Payment within 14 days.',
+    findings: ['date_order', 'iban', 'row_repeated', 'number_missing', 'discount', 'amount_in_words'] },
+  'checks-ar': { dir: 'rtl', font: 'Cairo', color: '#5a3d1e', company: 'مكتبة الزيتون', sub: 'نابلس، شارع رفيديا', title: 'فاتورة',
+    left: [`رقم الفاتورة: ${L('ZT-0912')}`, `تاريخ الإصدار: ${L('31/02/2026')}`], right: ['السادة: مدرسة الكرمل'],
+    head: ['#', 'البيان', 'الكمية', 'سعر الوحدة', 'المجموع'], rows: [[1, 'دفاتر مدرسية', 6, L('35.00'), L('210.00')], [2, 'حقيبة أدوات', 2, L('150.00'), L('300.00')], [2, 'أقلام حبر', 8, L('12.50'), L('100.00')]],
+    sums: [['المجموع الفرعي', L('601.00')], ['ضريبة القيمة المضافة 16%', L('96.16')], ['الإجمالي المستحق', L('679.16')]], words: 'فقط ستمئة وتسعة وسبعون شيكلا وست عشرة أغورة لا غير', foot: 'شكرا لتعاملكم معنا.',
+    findings: ['date_impossible', 'number_repeated', 'subtotal', 'grand_total'] },
+  'inclusive-ar': { dir: 'rtl', font: 'Cairo', color: '#1e5a46', company: 'مؤسسة البيدر', sub: 'جنين، شارع الناصرة', title: 'فاتورة',
+    left: [`رقم الفاتورة: ${L('BD-5520')}`, `تاريخ الإصدار: ${L('٢٢/٠٣/٢٠٢٦')}`], right: ['السادة: جمعية السنابل', `IBAN: ${L('PS92 PALS 0000 0000 0400 1234 5670 2')}`],
+    head: ['البند', 'العدد', 'السعر', 'الإجمالي'], rows: [['طاولة اجتماعات', '٣', L('١٢٠٫٠٠'), L('٣٦٠٫٠٠')], ['مصباح مكتبي', '٤', L('٤٥٫٥٠'), L('١٨٢٫٠٠')]],
+    sums: [['المجموع', L('٥٤٢٫٠٠')], ['خصم ٥٪', L('٢٧٫١٠')], ['الإجمالي شامل الضريبة', L('٥١٤٫٩٠')], ['منها ضريبة ١٦٪', L('٧١٫٠٢')], ['المدفوع', L('٢٠٠٫٠٠')], ['المتبقي', L('٣١٤٫٩٠')]], words: 'فقط خمسمئة وأربعة عشر شيكلا وتسعون أغورة لا غير', foot: 'شكرا لتعاملكم معنا.' },
+  'line-tax-en': { dir: 'ltr', font: 'Plex', color: '#444c56', company: 'Meridian Tools Co', sub: '51 Foundry Lane, Derby', title: 'QUOTATION',
+    left: ['Quotation no: Q-118', 'Date: 5 May 2026'], right: ['Customer: Oakfield Farm'],
+    head: ['Item', 'Qty', 'Unit price', 'Discount', 'Tax 16%', 'Total'], rows: [['Hand drill', 10, '25.00', '25.00', '36.00', '261.00'], ['Work bench', 4, '80.00', '0.00', '51.20', '371.20'], ['Tool chest', 3, '19.99', '5.99', '8.64', '62.62']],
+    sums: [['Total due USD', '694.82']], words: 'US Dollars Six Hundred Ninety-Four and 82/100', foot: 'Valid for 30 days.' },
 };
 const b = await launch();
-for (const [name, o] of Object.entries(docs)) {
+const only = process.argv.slice(2);
+for (const [name, o] of Object.entries(docs).filter(([k]) => !only.length || only.includes(k))) {
   const p = await b.newPage({ viewport: { width: 794, height: 1123 }, deviceScaleFactor: 200 / 96 });
   await p.setContent(page(o)); await p.evaluate(() => document.fonts.ready);
   await p.screenshot({ path: path.join(root, `samples/images/${name}.png`) });
-  await p.pdf({ path: path.join(root, `samples/files/raw-${name}.pdf`), width: '210mm', height: '297mm', printBackground: true });
+  if (/^(invoice-(ar|en|mixed)|inclusive-ar)$/.test(name)) await p.pdf({ path: path.join(root, `samples/files/raw-${name}.pdf`), width: '210mm', height: '297mm', printBackground: true });
   const truth = await p.evaluate(() => {
     const mm = (v) => +(v * 25.4 / 96).toFixed(3), words = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let t; (t = w.nextNode());) for (const m of t.data.matchAll(/\S+/g)) {
@@ -63,7 +83,7 @@ for (const [name, o] of Object.entries(docs)) {
     const lines = [...document.querySelectorAll('.co,.co+div,h1,.meta p,td,th,.words,footer')].map((e) => { const r = e.getBoundingClientRect(); return { text: e.textContent.trim(), x: mm(r.x), y: mm(r.y), w: mm(r.width), h: mm(r.height) }; });
     return { words, lines };
   });
-  fs.writeFileSync(path.join(root, `samples/truth/${name}.json`), JSON.stringify(truth, null, 1));
+  fs.writeFileSync(path.join(root, `samples/truth/${name}.json`), JSON.stringify({ ...truth, findings: o.findings ?? [] }, null, 1));
   await p.close();
 }
 await b.close();
