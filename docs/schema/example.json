@@ -1,0 +1,865 @@
+{
+  "schemaVersion": 1,
+  "id": "doc_example",
+  "revision": 1,
+  "title": "مثال",
+  "language": "ar",
+  "direction": "rtl",
+  "currency": {
+    "code": "ILS",
+    "minorDigits": 2,
+    "display": "₪"
+  },
+  "recalculation": "on",
+  "contentHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "convertedContentHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "fontSubstitutions": [],
+  "pages": [
+    {
+      "id": "pg_1",
+      "widthMm": 210,
+      "heightMm": 297,
+      "orientation": "portrait",
+      "direction": "rtl",
+      "sourceKind": "photo",
+      "documentKind": "invoice",
+      "renderMode": "clean",
+      "renderModeChosenBy": "auto",
+      "background": {
+        "color": "#ffffff",
+        "asset": null
+      },
+      "source": {
+        "fileHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pageIndex": 0,
+        "originalImage": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "cleanImage": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "corners": [
+          [
+            12,
+            20
+          ],
+          [
+            1190,
+            31
+          ],
+          [
+            1201,
+            1680
+          ],
+          [
+            5,
+            1672
+          ]
+        ],
+        "cornersChosenBy": "auto",
+        "homography": null
+      },
+      "selfCheck": null,
+      "elements": [
+        {
+          "id": "el_d1",
+          "type": "text",
+          "box": {
+            "x": 20,
+            "y": 30,
+            "w": 40,
+            "h": 6
+          },
+          "originalBox": {
+            "x": 20,
+            "y": 30,
+            "w": 40,
+            "h": 6
+          },
+          "rotationDeg": 0,
+          "z": 1,
+          "locked": false,
+          "hidden": false,
+          "style": {
+            "fill": null,
+            "opacity": 1,
+            "borderTop": null,
+            "borderRight": null,
+            "borderBottom": null,
+            "borderLeft": null,
+            "radiusMm": 0,
+            "paddingMm": [
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "role": null,
+          "evidence": {
+            "region": [
+              [
+                100,
+                100
+              ],
+              [
+                200,
+                100
+              ],
+              [
+                200,
+                130
+              ],
+              [
+                100,
+                130
+              ]
+            ],
+            "originalText": null,
+            "confidence": 0.99,
+            "readings": [
+              {
+                "source": "ocr",
+                "text": null,
+                "confidence": 0.99
+              },
+              {
+                "source": "vision",
+                "text": null,
+                "confidence": null
+              }
+            ],
+            "disagreement": false,
+            "alternatives": [],
+            "review": "ok"
+          },
+          "body": {
+            "direction": "rtl",
+            "align": "start",
+            "verticalAlign": "middle",
+            "style": {
+              "fontFamily": "Amiri",
+              "originalFont": null,
+              "fontSizePt": 11,
+              "fontWeight": 400,
+              "italic": false,
+              "underline": false,
+              "color": "#1a1a1a",
+              "letterSpacingPt": 0
+            },
+            "lineHeightMm": 5,
+            "lines": [
+              {
+                "baselineMm": 4,
+                "widthMm": 20,
+                "tokens": [
+                  {
+                    "id": "tk_date",
+                    "kind": "date",
+                    "text": "03/04/2026",
+                    "spaceAfter": false,
+                    "direction": "ltr",
+                    "language": "none",
+                    "value": {
+                      "type": "date",
+                      "iso": null,
+                      "candidates": [
+                        "2026-04-03",
+                        "2026-03-04"
+                      ],
+                      "displayPattern": "dd/MM/yyyy",
+                      "digits": "latin",
+                      "monthNames": "none"
+                    },
+                    "role": "issue_date",
+                    "evidence": {
+                      "region": [
+                        [
+                          100,
+                          100
+                        ],
+                        [
+                          200,
+                          100
+                        ],
+                        [
+                          200,
+                          130
+                        ],
+                        [
+                          100,
+                          130
+                        ]
+                      ],
+                      "originalText": "03/04/2026",
+                      "confidence": 0.6,
+                      "readings": [
+                        {
+                          "source": "ocr",
+                          "text": "03/04/2026",
+                          "confidence": 0.6
+                        },
+                        {
+                          "source": "vision",
+                          "text": "03/04/2026",
+                          "confidence": null
+                        }
+                      ],
+                      "disagreement": false,
+                      "alternatives": [],
+                      "review": "doubtful"
+                    },
+                    "templateField": null
+                  }
+                ]
+              }
+            ],
+            "fit": {
+              "mode": "auto",
+              "scale": 1,
+              "extendMm": {
+                "left": 0,
+                "right": 0
+              },
+              "overflow": false
+            }
+          }
+        },
+        {
+          "id": "el_t1",
+          "type": "table",
+          "box": {
+            "x": 20,
+            "y": 80,
+            "w": 120,
+            "h": 8
+          },
+          "originalBox": {
+            "x": 20,
+            "y": 80,
+            "w": 120,
+            "h": 8
+          },
+          "rotationDeg": 0,
+          "z": 1,
+          "locked": false,
+          "hidden": false,
+          "style": {
+            "fill": null,
+            "opacity": 1,
+            "borderTop": null,
+            "borderRight": null,
+            "borderBottom": null,
+            "borderLeft": null,
+            "radiusMm": 0,
+            "paddingMm": [
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "role": null,
+          "evidence": {
+            "region": [
+              [
+                100,
+                100
+              ],
+              [
+                200,
+                100
+              ],
+              [
+                200,
+                130
+              ],
+              [
+                100,
+                130
+              ]
+            ],
+            "originalText": null,
+            "confidence": 0.99,
+            "readings": [
+              {
+                "source": "ocr",
+                "text": null,
+                "confidence": 0.99
+              },
+              {
+                "source": "vision",
+                "text": null,
+                "confidence": null
+              }
+            ],
+            "disagreement": false,
+            "alternatives": [],
+            "review": "ok"
+          },
+          "direction": "rtl",
+          "columns": [
+            {
+              "id": "col_c1",
+              "widthMm": 40,
+              "role": "line_qty"
+            },
+            {
+              "id": "col_c2",
+              "widthMm": 40,
+              "role": "line_unit_price"
+            },
+            {
+              "id": "col_c3",
+              "widthMm": 40,
+              "role": "line_total"
+            }
+          ],
+          "rows": [
+            {
+              "id": "row_1",
+              "heightMm": 8,
+              "kind": "item"
+            }
+          ],
+          "repeatHeader": true
+        },
+        {
+          "id": "el_q",
+          "type": "cell",
+          "box": {
+            "x": 100,
+            "y": 80,
+            "w": 40,
+            "h": 8
+          },
+          "originalBox": {
+            "x": 100,
+            "y": 80,
+            "w": 40,
+            "h": 8
+          },
+          "rotationDeg": 0,
+          "z": 1,
+          "locked": false,
+          "hidden": false,
+          "style": {
+            "fill": null,
+            "opacity": 1,
+            "borderTop": null,
+            "borderRight": null,
+            "borderBottom": null,
+            "borderLeft": null,
+            "radiusMm": 0,
+            "paddingMm": [
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "role": null,
+          "evidence": {
+            "region": [
+              [
+                100,
+                100
+              ],
+              [
+                200,
+                100
+              ],
+              [
+                200,
+                130
+              ],
+              [
+                100,
+                130
+              ]
+            ],
+            "originalText": null,
+            "confidence": 0.99,
+            "readings": [
+              {
+                "source": "ocr",
+                "text": null,
+                "confidence": 0.99
+              },
+              {
+                "source": "vision",
+                "text": null,
+                "confidence": null
+              }
+            ],
+            "disagreement": false,
+            "alternatives": [],
+            "review": "ok"
+          },
+          "tableId": "el_t1",
+          "rowId": "row_1",
+          "columnId": "col_c1",
+          "rowSpan": 1,
+          "columnSpan": 1,
+          "body": {
+            "direction": "rtl",
+            "align": "start",
+            "verticalAlign": "middle",
+            "style": {
+              "fontFamily": "Amiri",
+              "originalFont": null,
+              "fontSizePt": 11,
+              "fontWeight": 400,
+              "italic": false,
+              "underline": false,
+              "color": "#1a1a1a",
+              "letterSpacingPt": 0
+            },
+            "lineHeightMm": 5,
+            "lines": [
+              {
+                "baselineMm": 4,
+                "widthMm": 20,
+                "tokens": [
+                  {
+                    "id": "tk_qty",
+                    "kind": "number",
+                    "text": "3",
+                    "spaceAfter": false,
+                    "direction": "ltr",
+                    "language": "none",
+                    "value": {
+                      "type": "number",
+                      "decimal": {
+                        "unscaled": 3,
+                        "scale": 0
+                      },
+                      "format": {
+                        "digits": "latin",
+                        "decimalSeparator": ".",
+                        "groupSeparator": ",",
+                        "fractionDigits": 0,
+                        "negative": "minus_before",
+                        "unitPosition": "none",
+                        "unitSpace": false
+                      }
+                    },
+                    "role": "line_qty",
+                    "evidence": {
+                      "region": [
+                        [
+                          100,
+                          100
+                        ],
+                        [
+                          200,
+                          100
+                        ],
+                        [
+                          200,
+                          130
+                        ],
+                        [
+                          100,
+                          130
+                        ]
+                      ],
+                      "originalText": "3",
+                      "confidence": 0.99,
+                      "readings": [
+                        {
+                          "source": "ocr",
+                          "text": "3",
+                          "confidence": 0.99
+                        },
+                        {
+                          "source": "vision",
+                          "text": "3",
+                          "confidence": null
+                        }
+                      ],
+                      "disagreement": false,
+                      "alternatives": [],
+                      "review": "ok"
+                    },
+                    "templateField": null
+                  }
+                ]
+              }
+            ],
+            "fit": {
+              "mode": "auto",
+              "scale": 1,
+              "extendMm": {
+                "left": 0,
+                "right": 0
+              },
+              "overflow": false
+            }
+          }
+        },
+        {
+          "id": "el_p",
+          "type": "cell",
+          "box": {
+            "x": 60,
+            "y": 80,
+            "w": 40,
+            "h": 8
+          },
+          "originalBox": {
+            "x": 60,
+            "y": 80,
+            "w": 40,
+            "h": 8
+          },
+          "rotationDeg": 0,
+          "z": 1,
+          "locked": false,
+          "hidden": false,
+          "style": {
+            "fill": null,
+            "opacity": 1,
+            "borderTop": null,
+            "borderRight": null,
+            "borderBottom": null,
+            "borderLeft": null,
+            "radiusMm": 0,
+            "paddingMm": [
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "role": null,
+          "evidence": {
+            "region": [
+              [
+                100,
+                100
+              ],
+              [
+                200,
+                100
+              ],
+              [
+                200,
+                130
+              ],
+              [
+                100,
+                130
+              ]
+            ],
+            "originalText": null,
+            "confidence": 0.99,
+            "readings": [
+              {
+                "source": "ocr",
+                "text": null,
+                "confidence": 0.99
+              },
+              {
+                "source": "vision",
+                "text": null,
+                "confidence": null
+              }
+            ],
+            "disagreement": false,
+            "alternatives": [],
+            "review": "ok"
+          },
+          "tableId": "el_t1",
+          "rowId": "row_1",
+          "columnId": "col_c2",
+          "rowSpan": 1,
+          "columnSpan": 1,
+          "body": {
+            "direction": "rtl",
+            "align": "start",
+            "verticalAlign": "middle",
+            "style": {
+              "fontFamily": "Amiri",
+              "originalFont": null,
+              "fontSizePt": 11,
+              "fontWeight": 400,
+              "italic": false,
+              "underline": false,
+              "color": "#1a1a1a",
+              "letterSpacingPt": 0
+            },
+            "lineHeightMm": 5,
+            "lines": [
+              {
+                "baselineMm": 4,
+                "widthMm": 20,
+                "tokens": [
+                  {
+                    "id": "tk_price",
+                    "kind": "money",
+                    "text": "120.00",
+                    "spaceAfter": false,
+                    "direction": "ltr",
+                    "language": "none",
+                    "value": {
+                      "type": "money",
+                      "amountMinor": 12000,
+                      "extraDigits": 0,
+                      "currency": "ILS",
+                      "format": {
+                        "digits": "latin",
+                        "decimalSeparator": ".",
+                        "groupSeparator": ",",
+                        "fractionDigits": 2,
+                        "negative": "minus_before",
+                        "unitPosition": "none",
+                        "unitSpace": false
+                      }
+                    },
+                    "role": "line_unit_price",
+                    "evidence": {
+                      "region": [
+                        [
+                          100,
+                          100
+                        ],
+                        [
+                          200,
+                          100
+                        ],
+                        [
+                          200,
+                          130
+                        ],
+                        [
+                          100,
+                          130
+                        ]
+                      ],
+                      "originalText": "120.00",
+                      "confidence": 0.99,
+                      "readings": [
+                        {
+                          "source": "ocr",
+                          "text": "120.00",
+                          "confidence": 0.99
+                        },
+                        {
+                          "source": "vision",
+                          "text": "120.00",
+                          "confidence": null
+                        }
+                      ],
+                      "disagreement": false,
+                      "alternatives": [],
+                      "review": "ok"
+                    },
+                    "templateField": null
+                  }
+                ]
+              }
+            ],
+            "fit": {
+              "mode": "auto",
+              "scale": 1,
+              "extendMm": {
+                "left": 0,
+                "right": 0
+              },
+              "overflow": false
+            }
+          }
+        },
+        {
+          "id": "el_s",
+          "type": "cell",
+          "box": {
+            "x": 20,
+            "y": 80,
+            "w": 40,
+            "h": 8
+          },
+          "originalBox": {
+            "x": 20,
+            "y": 80,
+            "w": 40,
+            "h": 8
+          },
+          "rotationDeg": 0,
+          "z": 1,
+          "locked": false,
+          "hidden": false,
+          "style": {
+            "fill": null,
+            "opacity": 1,
+            "borderTop": null,
+            "borderRight": null,
+            "borderBottom": null,
+            "borderLeft": null,
+            "radiusMm": 0,
+            "paddingMm": [
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "role": null,
+          "evidence": {
+            "region": [
+              [
+                100,
+                100
+              ],
+              [
+                200,
+                100
+              ],
+              [
+                200,
+                130
+              ],
+              [
+                100,
+                130
+              ]
+            ],
+            "originalText": null,
+            "confidence": 0.99,
+            "readings": [
+              {
+                "source": "ocr",
+                "text": null,
+                "confidence": 0.99
+              },
+              {
+                "source": "vision",
+                "text": null,
+                "confidence": null
+              }
+            ],
+            "disagreement": false,
+            "alternatives": [],
+            "review": "ok"
+          },
+          "tableId": "el_t1",
+          "rowId": "row_1",
+          "columnId": "col_c3",
+          "rowSpan": 1,
+          "columnSpan": 1,
+          "body": {
+            "direction": "rtl",
+            "align": "start",
+            "verticalAlign": "middle",
+            "style": {
+              "fontFamily": "Amiri",
+              "originalFont": null,
+              "fontSizePt": 11,
+              "fontWeight": 400,
+              "italic": false,
+              "underline": false,
+              "color": "#1a1a1a",
+              "letterSpacingPt": 0
+            },
+            "lineHeightMm": 5,
+            "lines": [
+              {
+                "baselineMm": 4,
+                "widthMm": 20,
+                "tokens": [
+                  {
+                    "id": "tk_total",
+                    "kind": "money",
+                    "text": "380.00",
+                    "spaceAfter": false,
+                    "direction": "ltr",
+                    "language": "none",
+                    "value": {
+                      "type": "money",
+                      "amountMinor": 38000,
+                      "extraDigits": 0,
+                      "currency": "ILS",
+                      "format": {
+                        "digits": "latin",
+                        "decimalSeparator": ".",
+                        "groupSeparator": ",",
+                        "fractionDigits": 2,
+                        "negative": "minus_before",
+                        "unitPosition": "none",
+                        "unitSpace": false
+                      }
+                    },
+                    "role": "line_total",
+                    "evidence": {
+                      "region": [
+                        [
+                          100,
+                          100
+                        ],
+                        [
+                          200,
+                          100
+                        ],
+                        [
+                          200,
+                          130
+                        ],
+                        [
+                          100,
+                          130
+                        ]
+                      ],
+                      "originalText": "380.00",
+                      "confidence": 0.99,
+                      "readings": [
+                        {
+                          "source": "ocr",
+                          "text": "380.00",
+                          "confidence": 0.99
+                        },
+                        {
+                          "source": "vision",
+                          "text": "380.00",
+                          "confidence": null
+                        }
+                      ],
+                      "disagreement": false,
+                      "alternatives": [],
+                      "review": "ok"
+                    },
+                    "templateField": null
+                  }
+                ]
+              }
+            ],
+            "fit": {
+              "mode": "auto",
+              "scale": 1,
+              "extendMm": {
+                "left": 0,
+                "right": 0
+              },
+              "overflow": false
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "formulas": [
+    {
+      "id": "fm_1",
+      "target": "tk_total",
+      "op": "multiply",
+      "inputs": [
+        {
+          "token": "tk_qty"
+        },
+        {
+          "token": "tk_price"
+        }
+      ],
+      "rounding": "half_up",
+      "enabled": true,
+      "overridden": false,
+      "words": null
+    }
+  ]
+}

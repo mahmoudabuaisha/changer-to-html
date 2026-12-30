@@ -1,0 +1,2181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "document.schema.json",
+  "title": "Document model v1",
+  "description": "Single source of truth. HTML is rendered from this and every edit changes this. Conventions: money = integers in minor units; dates = ISO 8601 plus display pattern; geometry = mm; statuses = machine values, labels live in the UI.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "revision",
+    "title",
+    "language",
+    "direction",
+    "currency",
+    "recalculation",
+    "contentHash",
+    "convertedContentHash",
+    "fontSubstitutions",
+    "pages",
+    "formulas"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "#/$defs/id"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "+1 per saved change set. Saves with a stale revision are refused."
+    },
+    "title": {
+      "type": "string"
+    },
+    "language": {
+      "$ref": "#/$defs/language"
+    },
+    "direction": {
+      "$ref": "#/$defs/direction"
+    },
+    "currency": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/currency"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "recalculation": {
+      "enum": [
+        "on",
+        "off"
+      ]
+    },
+    "contentHash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Hash of all visible content now."
+    },
+    "convertedContentHash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Same hash at conversion. If they differ: signatures and stamps leave the export, QR codes are marked possibly outdated."
+    },
+    "fontSubstitutions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "original",
+          "used"
+        ],
+        "properties": {
+          "original": {
+            "type": "string"
+          },
+          "used": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/page"
+      },
+      "minItems": 1
+    },
+    "formulas": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/formula"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+      "description": "Stable, never reused. Prefix names the kind: pg_, el_, tk_, fm_."
+    },
+    "direction": {
+      "enum": [
+        "rtl",
+        "ltr"
+      ]
+    },
+    "language": {
+      "enum": [
+        "ar",
+        "en",
+        "mixed",
+        "none"
+      ]
+    },
+    "role": {
+      "enum": [
+        "invoice_number",
+        "issue_date",
+        "due_date",
+        "delivery_date",
+        "seller_name",
+        "seller_tax_id",
+        "buyer_name",
+        "buyer_tax_id",
+        "address",
+        "phone",
+        "email",
+        "iban",
+        "id_number",
+        "line_no",
+        "line_description",
+        "line_qty",
+        "line_unit",
+        "line_unit_price",
+        "line_discount",
+        "line_tax_rate",
+        "line_tax_amount",
+        "line_total",
+        "subtotal",
+        "discount_rate",
+        "discount",
+        "taxable_amount",
+        "tax_rate",
+        "tax_amount",
+        "shipping",
+        "paid_amount",
+        "balance_due",
+        "grand_total",
+        "amount_in_words",
+        "title",
+        "heading",
+        "body",
+        "clause",
+        "label",
+        "form_field",
+        "footer",
+        "page_number",
+        "other"
+      ]
+    },
+    "currency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "minorDigits",
+        "display"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "minorDigits": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4,
+          "description": "ILS/USD 2, JOD 3."
+        },
+        "display": {
+          "type": "string",
+          "description": "As written in the document: ₪, شيكل, NIS."
+        }
+      }
+    },
+    "box": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "w": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "h": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "description": "Millimetres from the page's top-left corner, in both RTL and LTR documents. Rounded to 0.001."
+    },
+    "point": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "quad": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/point"
+      },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "TL, TR, BR, BL in pixels of the untouched original page image."
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-f]{6}([0-9a-f]{2})?$"
+    },
+    "stroke": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "color",
+        "widthMm",
+        "style"
+      ],
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "widthMm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "style": {
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted",
+            "double",
+            "none"
+          ]
+        }
+      }
+    },
+    "textStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fontFamily",
+        "originalFont",
+        "fontSizePt",
+        "fontWeight",
+        "italic",
+        "underline",
+        "color",
+        "letterSpacingPt"
+      ],
+      "properties": {
+        "fontFamily": {
+          "type": "string"
+        },
+        "originalFont": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Font named by the PDF, or null for scans. Drives the substitutions list."
+        },
+        "fontSizePt": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "fontWeight": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 900
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "underline": {
+          "type": "boolean"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "letterSpacingPt": {
+          "type": "number"
+        }
+      }
+    },
+    "textStyleOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "fontFamily": {
+          "type": "string"
+        },
+        "originalFont": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Font named by the PDF, or null for scans. Drives the substitutions list."
+        },
+        "fontSizePt": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "fontWeight": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 900
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "underline": {
+          "type": "boolean"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "letterSpacingPt": {
+          "type": "number"
+        }
+      }
+    },
+    "boxStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fill",
+        "opacity",
+        "borderTop",
+        "borderRight",
+        "borderBottom",
+        "borderLeft",
+        "radiusMm",
+        "paddingMm"
+      ],
+      "properties": {
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "borderTop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stroke"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "borderRight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stroke"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "borderBottom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stroke"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "borderLeft": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stroke"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "radiusMm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "paddingMm": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "top, right, bottom, left (physical)"
+        }
+      }
+    },
+    "numberFormat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "digits",
+        "decimalSeparator",
+        "groupSeparator",
+        "fractionDigits",
+        "negative",
+        "unitPosition",
+        "unitSpace"
+      ],
+      "properties": {
+        "digits": {
+          "enum": [
+            "latin",
+            "arabic_indic",
+            "extended_arabic_indic"
+          ]
+        },
+        "decimalSeparator": {
+          "enum": [
+            ".",
+            ",",
+            "٫"
+          ]
+        },
+        "groupSeparator": {
+          "enum": [
+            "",
+            ",",
+            ".",
+            "٬",
+            " ",
+            "'"
+          ]
+        },
+        "fractionDigits": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "negative": {
+          "enum": [
+            "minus_before",
+            "minus_after",
+            "parentheses"
+          ]
+        },
+        "unitPosition": {
+          "enum": [
+            "before",
+            "after",
+            "none"
+          ]
+        },
+        "unitSpace": {
+          "type": "boolean"
+        }
+      },
+      "description": "How the author wrote it. A recalculated value is printed back through this format."
+    },
+    "decimal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unscaled",
+        "scale"
+      ],
+      "properties": {
+        "unscaled": {
+          "type": "integer"
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        }
+      },
+      "description": "Exact decimal: unscaled / 10^scale. 2.5 = {25, 1}. Never a float."
+    },
+    "value": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "amountMinor",
+            "extraDigits",
+            "currency",
+            "format"
+          ],
+          "properties": {
+            "type": {
+              "const": "money"
+            },
+            "amountMinor": {
+              "type": "integer"
+            },
+            "extraDigits": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4,
+              "description": "Usually 0. Digits beyond the currency's minor unit, for unit prices such as 0.1250 ILS (amountMinor 1250, extraDigits 2). Totals must have 0."
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "format": {
+              "$ref": "#/$defs/numberFormat"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "decimal",
+            "format"
+          ],
+          "properties": {
+            "type": {
+              "const": "number"
+            },
+            "decimal": {
+              "$ref": "#/$defs/decimal"
+            },
+            "format": {
+              "$ref": "#/$defs/numberFormat"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "decimal",
+            "format"
+          ],
+          "properties": {
+            "type": {
+              "const": "percent"
+            },
+            "decimal": {
+              "$ref": "#/$defs/decimal"
+            },
+            "format": {
+              "$ref": "#/$defs/numberFormat"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "iso",
+            "candidates",
+            "displayPattern",
+            "digits",
+            "monthNames"
+          ],
+          "properties": {
+            "type": {
+              "const": "date"
+            },
+            "iso": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "candidates": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "date"
+              },
+              "description": "Filled, with iso null, when the date is ambiguous (03/04/2026)."
+            },
+            "displayPattern": {
+              "type": "string",
+              "description": "For example dd/MM/yyyy or d MMMM yyyy."
+            },
+            "digits": {
+              "enum": [
+                "latin",
+                "arabic_indic",
+                "extended_arabic_indic"
+              ]
+            },
+            "monthNames": {
+              "enum": [
+                "none",
+                "ar_levant",
+                "ar_gulf",
+                "en"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "normalized",
+            "checksum"
+          ],
+          "properties": {
+            "type": {
+              "const": "code"
+            },
+            "normalized": {
+              "type": "string"
+            },
+            "checksum": {
+              "enum": [
+                "valid",
+                "invalid",
+                "not_applicable"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "region",
+        "originalText",
+        "confidence",
+        "readings",
+        "disagreement",
+        "alternatives",
+        "review"
+      ],
+      "properties": {
+        "region": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/quad"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "originalText": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "What was read at conversion. Written once, never edited."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "readings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "text",
+              "confidence"
+            ],
+            "properties": {
+              "source": {
+                "enum": [
+                  "pdf_text",
+                  "ocr",
+                  "vision",
+                  "vision_crop"
+                ]
+              },
+              "text": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "confidence": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "disagreement": {
+          "type": "boolean"
+        },
+        "alternatives": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "review": {
+          "enum": [
+            "ok",
+            "doubtful",
+            "unreadable",
+            "accepted",
+            "corrected"
+          ]
+        }
+      },
+      "description": "region is null only for items the user added."
+    },
+    "token": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "text",
+        "spaceAfter",
+        "direction",
+        "language",
+        "value",
+        "role",
+        "evidence",
+        "templateField"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "word",
+            "number",
+            "money",
+            "percent",
+            "date",
+            "code",
+            "symbol",
+            "placeholder"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "description": "Exact display text in logical order. [؟] for a placeholder. One word is always one token, so letters stay joined."
+        },
+        "spaceAfter": {
+          "type": "boolean"
+        },
+        "direction": {
+          "$ref": "#/$defs/direction"
+        },
+        "language": {
+          "$ref": "#/$defs/language"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/value"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/role"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "style": {
+          "$ref": "#/$defs/textStyleOverride",
+          "description": "Only what differs from the element."
+        },
+        "evidence": {
+          "$ref": "#/$defs/evidence"
+        },
+        "templateField": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Key of the template field this token is bound to."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "baselineMm",
+        "widthMm",
+        "tokens"
+      ],
+      "properties": {
+        "baselineMm": {
+          "type": "number",
+          "description": "From the top of the element. Fixed at conversion."
+        },
+        "widthMm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "tokens": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/token"
+          }
+        }
+      }
+    },
+    "textBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "direction",
+        "align",
+        "verticalAlign",
+        "style",
+        "lineHeightMm",
+        "lines",
+        "fit"
+      ],
+      "properties": {
+        "direction": {
+          "$ref": "#/$defs/direction"
+        },
+        "align": {
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "justify"
+          ]
+        },
+        "verticalAlign": {
+          "enum": [
+            "top",
+            "middle",
+            "bottom"
+          ]
+        },
+        "style": {
+          "$ref": "#/$defs/textStyle"
+        },
+        "lineHeightMm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "fit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "scale",
+            "extendMm",
+            "overflow"
+          ],
+          "properties": {
+            "mode": {
+              "enum": [
+                "auto",
+                "wrap",
+                "fixed"
+              ]
+            },
+            "scale": {
+              "type": "number",
+              "minimum": 0.75,
+              "maximum": 1
+            },
+            "extendMm": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "left",
+                "right"
+              ],
+              "properties": {
+                "left": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "right": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "overflow": {
+              "type": "boolean"
+            }
+          },
+          "description": "Result of the exact-match layout rule. scale can never go below 0.75; if text still does not fit, overflow is true and the user chooses."
+        }
+      }
+    },
+    "element": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "box",
+            "originalBox",
+            "rotationDeg",
+            "z",
+            "locked",
+            "hidden",
+            "style",
+            "role",
+            "evidence",
+            "body"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "text"
+            },
+            "box": {
+              "$ref": "#/$defs/box"
+            },
+            "originalBox": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/box",
+                  "description": "Position at conversion; null for added items."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rotationDeg": {
+              "type": "number"
+            },
+            "z": {
+              "type": "integer"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "hidden": {
+              "type": "boolean"
+            },
+            "style": {
+              "$ref": "#/$defs/boxStyle"
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/role"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "evidence": {
+              "$ref": "#/$defs/evidence"
+            },
+            "body": {
+              "$ref": "#/$defs/textBody"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "box",
+            "originalBox",
+            "rotationDeg",
+            "z",
+            "locked",
+            "hidden",
+            "style",
+            "role",
+            "evidence",
+            "direction",
+            "columns",
+            "rows",
+            "repeatHeader"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "table"
+            },
+            "box": {
+              "$ref": "#/$defs/box"
+            },
+            "originalBox": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/box",
+                  "description": "Position at conversion; null for added items."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rotationDeg": {
+              "type": "number"
+            },
+            "z": {
+              "type": "integer"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "hidden": {
+              "type": "boolean"
+            },
+            "style": {
+              "$ref": "#/$defs/boxStyle"
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/role"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "evidence": {
+              "$ref": "#/$defs/evidence"
+            },
+            "direction": {
+              "$ref": "#/$defs/direction"
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "widthMm",
+                  "role"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "widthMm": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "role": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/role"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              "minItems": 1
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "heightMm",
+                  "kind"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "heightMm": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "kind": {
+                    "enum": [
+                      "header",
+                      "item",
+                      "summary",
+                      "other"
+                    ]
+                  }
+                }
+              }
+            },
+            "repeatHeader": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "box",
+            "originalBox",
+            "rotationDeg",
+            "z",
+            "locked",
+            "hidden",
+            "style",
+            "role",
+            "evidence",
+            "tableId",
+            "rowId",
+            "columnId",
+            "rowSpan",
+            "columnSpan",
+            "body"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "cell"
+            },
+            "box": {
+              "$ref": "#/$defs/box"
+            },
+            "originalBox": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/box",
+                  "description": "Position at conversion; null for added items."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rotationDeg": {
+              "type": "number"
+            },
+            "z": {
+              "type": "integer"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "hidden": {
+              "type": "boolean"
+            },
+            "style": {
+              "$ref": "#/$defs/boxStyle"
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/role"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "evidence": {
+              "$ref": "#/$defs/evidence"
+            },
+            "tableId": {
+              "$ref": "#/$defs/id"
+            },
+            "rowId": {
+              "$ref": "#/$defs/id"
+            },
+            "columnId": {
+              "$ref": "#/$defs/id"
+            },
+            "rowSpan": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "columnSpan": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "body": {
+              "$ref": "#/$defs/textBody"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "box",
+            "originalBox",
+            "rotationDeg",
+            "z",
+            "locked",
+            "hidden",
+            "style",
+            "role",
+            "evidence",
+            "kind",
+            "alt",
+            "asset",
+            "crop"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "image"
+            },
+            "box": {
+              "$ref": "#/$defs/box"
+            },
+            "originalBox": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/box",
+                  "description": "Position at conversion; null for added items."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rotationDeg": {
+              "type": "number"
+            },
+            "z": {
+              "type": "integer"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "hidden": {
+              "type": "boolean"
+            },
+            "style": {
+              "$ref": "#/$defs/boxStyle"
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/role"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "evidence": {
+              "$ref": "#/$defs/evidence"
+            },
+            "kind": {
+              "enum": [
+                "logo",
+                "photo",
+                "artwork",
+                "icon"
+              ]
+            },
+            "alt": {
+              "type": "string"
+            },
+            "asset": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "File in local storage, addressed by hash."
+            },
+            "crop": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/box"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "box",
+            "originalBox",
+            "rotationDeg",
+            "z",
+            "locked",
+            "hidden",
+            "style",
+            "role",
+            "evidence",
+            "from",
+            "to",
+            "stroke"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "line"
+            },
+            "box": {
+              "$ref": "#/$defs/box"
+            },
+            "originalBox": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/box",
+                  "description": "Position at conversion; null for added items."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rotationDeg": {
+              "type": "number"
+            },
+            "z": {
+              "type": "integer"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "hidden": {
+              "type": "boolean"
+            },
+            "style": {
+              "$ref": "#/$defs/boxStyle"
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/role"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "evidence": {
+              "$ref": "#/$defs/evidence"
+            },
+            "from": {
+              "$ref": "#/$defs/point"
+            },
+            "to": {
+              "$ref": "#/$defs/point"
+            },
+            "stroke": {
+              "$ref": "#/$defs/stroke"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "box",
+            "originalBox",
+            "rotationDeg",
+            "z",
+            "locked",
+            "hidden",
+            "style",
+            "role",
+            "evidence",
+            "shape",
+            "svgPath",
+            "stroke"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "shape"
+            },
+            "box": {
+              "$ref": "#/$defs/box"
+            },
+            "originalBox": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/box",
+                  "description": "Position at conversion; null for added items."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rotationDeg": {
+              "type": "number"
+            },
+            "z": {
+              "type": "integer"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "hidden": {
+              "type": "boolean"
+            },
+            "style": {
+              "$ref": "#/$defs/boxStyle"
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/role"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "evidence": {
+              "$ref": "#/$defs/evidence"
+            },
+            "shape": {
+              "enum": [
+                "rect",
+                "ellipse",
+                "path"
+              ]
+            },
+            "svgPath": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[MLHVCSQTAZmlhvcsqtaz0-9 ,.eE+-]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stroke": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/stroke"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "box",
+            "originalBox",
+            "rotationDeg",
+            "z",
+            "locked",
+            "hidden",
+            "style",
+            "role",
+            "evidence",
+            "asset",
+            "crop"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "signature"
+            },
+            "box": {
+              "$ref": "#/$defs/box"
+            },
+            "originalBox": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/box",
+                  "description": "Position at conversion; null for added items."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rotationDeg": {
+              "type": "number"
+            },
+            "z": {
+              "type": "integer"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "hidden": {
+              "type": "boolean"
+            },
+            "style": {
+              "$ref": "#/$defs/boxStyle"
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/role"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "evidence": {
+              "$ref": "#/$defs/evidence"
+            },
+            "asset": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "File in local storage, addressed by hash."
+            },
+            "crop": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/box"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "box",
+            "originalBox",
+            "rotationDeg",
+            "z",
+            "locked",
+            "hidden",
+            "style",
+            "role",
+            "evidence",
+            "asset",
+            "crop"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "stamp"
+            },
+            "box": {
+              "$ref": "#/$defs/box"
+            },
+            "originalBox": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/box",
+                  "description": "Position at conversion; null for added items."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rotationDeg": {
+              "type": "number"
+            },
+            "z": {
+              "type": "integer"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "hidden": {
+              "type": "boolean"
+            },
+            "style": {
+              "$ref": "#/$defs/boxStyle"
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/role"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "evidence": {
+              "$ref": "#/$defs/evidence"
+            },
+            "asset": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "File in local storage, addressed by hash."
+            },
+            "crop": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/box"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "box",
+            "originalBox",
+            "rotationDeg",
+            "z",
+            "locked",
+            "hidden",
+            "style",
+            "role",
+            "evidence",
+            "symbology",
+            "payload",
+            "asset",
+            "crop"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "qr"
+            },
+            "box": {
+              "$ref": "#/$defs/box"
+            },
+            "originalBox": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/box",
+                  "description": "Position at conversion; null for added items."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rotationDeg": {
+              "type": "number"
+            },
+            "z": {
+              "type": "integer"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "hidden": {
+              "type": "boolean"
+            },
+            "style": {
+              "$ref": "#/$defs/boxStyle"
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/role"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "evidence": {
+              "$ref": "#/$defs/evidence"
+            },
+            "symbology": {
+              "enum": [
+                "qr",
+                "code128",
+                "ean13",
+                "datamatrix",
+                "pdf417",
+                "other"
+              ]
+            },
+            "payload": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "Decoded locally; data only, never opened."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "asset": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "File in local storage, addressed by hash."
+            },
+            "crop": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/box"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "widthMm",
+        "heightMm",
+        "orientation",
+        "direction",
+        "sourceKind",
+        "documentKind",
+        "renderMode",
+        "renderModeChosenBy",
+        "background",
+        "source",
+        "selfCheck",
+        "elements"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "widthMm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "heightMm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "orientation": {
+          "enum": [
+            "portrait",
+            "landscape"
+          ]
+        },
+        "direction": {
+          "$ref": "#/$defs/direction"
+        },
+        "sourceKind": {
+          "enum": [
+            "digital_pdf",
+            "scan",
+            "photo"
+          ]
+        },
+        "documentKind": {
+          "enum": [
+            "invoice",
+            "quotation",
+            "financial_table",
+            "contract",
+            "form",
+            "letter",
+            "brochure",
+            "other"
+          ]
+        },
+        "renderMode": {
+          "enum": [
+            "clean",
+            "layered"
+          ]
+        },
+        "renderModeChosenBy": {
+          "enum": [
+            "auto",
+            "user"
+          ]
+        },
+        "background": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "color",
+            "asset"
+          ],
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "asset": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "description": "Inpainted artwork. Layered mode only."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fileHash",
+            "pageIndex",
+            "originalImage",
+            "cleanImage",
+            "corners",
+            "cornersChosenBy",
+            "homography"
+          ],
+          "properties": {
+            "fileHash": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "File in local storage, addressed by hash."
+            },
+            "pageIndex": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "originalImage": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "File in local storage, addressed by hash."
+            },
+            "cleanImage": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "File in local storage, addressed by hash."
+            },
+            "corners": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/quad"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cornersChosenBy": {
+              "enum": [
+                "auto",
+                "user"
+              ]
+            },
+            "homography": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 9,
+                  "maxItems": 9
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Original pixels to page mm. Lets hover highlight the right spot in the untouched photo."
+            }
+          }
+        },
+        "selfCheck": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "rounds",
+                "bestRound",
+                "score",
+                "remaining"
+              ],
+              "properties": {
+                "rounds": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3
+                },
+                "bestRound": {
+                  "type": "integer"
+                },
+                "score": {
+                  "type": "number"
+                },
+                "remaining": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "text",
+                      "elementId"
+                    ],
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "elementId": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/$defs/id"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/element"
+          }
+        }
+      }
+    },
+    "ref": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "token"
+          ],
+          "properties": {
+            "token": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "column",
+            "tableId"
+          ],
+          "properties": {
+            "column": {
+              "$ref": "#/$defs/role"
+            },
+            "tableId": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "description": "Every item row's value in that column, so added rows are included automatically."
+        }
+      ]
+    },
+    "formula": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "target",
+        "op",
+        "inputs",
+        "rounding",
+        "enabled",
+        "overridden",
+        "words"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "target": {
+          "$ref": "#/$defs/id"
+        },
+        "op": {
+          "enum": [
+            "multiply",
+            "sum",
+            "subtract",
+            "percent_of",
+            "money_to_words"
+          ]
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ref"
+          },
+          "minItems": 1
+        },
+        "rounding": {
+          "enum": [
+            "half_up",
+            "half_even",
+            "down"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "overridden": {
+          "type": "boolean"
+        },
+        "words": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "language",
+                "prefix",
+                "suffix"
+              ],
+              "properties": {
+                "language": {
+                  "enum": [
+                    "ar",
+                    "en"
+                  ]
+                },
+                "prefix": {
+                  "type": "string"
+                },
+                "suffix": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "target is a token id. Dependencies form a graph checked for cycles on every save."
+    }
+  }
+}
