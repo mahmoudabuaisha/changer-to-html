@@ -5,7 +5,7 @@ import { errorText, t } from '../i18n.ts';
 import type { Finding } from '../logic/findings.ts';
 import { useEditor } from '../stores/editor.ts';
 
-defineProps<{ analyzer: 'local' | 'claude' }>();
+defineProps<{ analyzer: 'local' | 'claude' | 'template' }>();
 const store = useEditor();
 const busy = ref(false);
 const error = ref<string | null>(null);

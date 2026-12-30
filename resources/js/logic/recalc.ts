@@ -10,7 +10,7 @@ export interface Result { model: DocumentModel; changed: string[] }
 
 export const doubted = (t: Token | null): boolean => t?.evidence.review === 'doubtful' || t?.evidence.review === 'unreadable';
 
-function replaceLine(model: DocumentModel, sheet: Sheet, id: string, change: (l: Line) => Line): DocumentModel {
+export function replaceLine(model: DocumentModel, sheet: Sheet, id: string, change: (l: Line) => Line): DocumentModel {
   const at = sheet.places.get(id);
   if (!at) return model;
   const body = { ...at.element.body, lines: at.element.body.lines.map((l) => (l === at.line ? change(l) : l)) };
@@ -62,22 +62,7 @@ export function wordsFor(sheet: Sheet, f: Formula): { now: ReturnType<typeof rea
 export function compute(model: DocumentModel, f: Formula, sheet = new Sheet(model)): Result {
   if (f.op === 'money_to_words') {
     const w = wordsFor(sheet, f);
-    if (!w || (w.now && cmp(w.now.amount, w.amount) === 0)) return { model, changed: [] };
-    const changed: string[] = [];
-    const next = replaceLine(model, sheet, f.target, (line) => {
-      const { start, end } = phrase(line, f.target, f);
-      const old = line.tokens.slice(start, end + 1);
-      const list = w.text.split(' ').map((text, i): Token => {
-        const base = old[i] ?? { ...old[0], id: `${f.target}w${i}`, evidence: { ...old[0].evidence, region: old.at(-1)!.evidence.region, originalText: null, readings: [], alternatives: [], disagreement: false } };
-        const t = written(base, text, model);
-        if (base.text !== text || !old[i]) changed.push(t.id);
-        return { ...t, role: 'amount_in_words', spaceAfter: true };
-      });
-      const last = list.length - 1;
-      list[last] = { ...list[last], spaceAfter: old.at(-1)!.spaceAfter };
-      return { ...line, tokens: [...line.tokens.slice(0, start), ...list, ...line.tokens.slice(end + 1)] };
-    });
-    return { model: next, changed };
+    return !w || (w.now && cmp(w.now.amount, w.amount) === 0) ? { model, changed: [] } : sayWords(model, sheet, f, w.text);
   }
   const v = evaluate(f, sheet);
   const t = sheet.token(f.target);
@@ -87,6 +72,25 @@ export function compute(model: DocumentModel, f: Formula, sheet = new Sheet(mode
   const next = written(t, text, model);
   if (now && cmp(now, decOf(next.value) ?? now) === 0) return { model, changed: [] };
   return { model: replaceLine(model, sheet, f.target, (l) => ({ ...l, tokens: l.tokens.map((o) => (o === t ? next : o)) })), changed: [t.id] };
+}
+
+/** Writes an amount in words over the old phrase. */
+export function sayWords(model: DocumentModel, sheet: Sheet, f: Formula, words: string): Result {
+  const changed: string[] = [];
+  const next = replaceLine(model, sheet, f.target, (line) => {
+    const { start, end } = phrase(line, f.target, f);
+    const old = line.tokens.slice(start, end + 1);
+    const list = words.split(' ').map((text, i): Token => {
+      const base = old[i] ?? { ...old[0], id: `${f.target}w${i}`, evidence: { ...old[0].evidence, region: old.at(-1)!.evidence.region, originalText: null, readings: [], alternatives: [], disagreement: false } };
+      const t = written(base, text, model);
+      if (base.text !== text || !old[i]) changed.push(t.id);
+      return { ...t, role: 'amount_in_words', spaceAfter: true };
+    });
+    const last = list.length - 1;
+    list[last] = { ...list[last], spaceAfter: old.at(-1)!.spaceAfter };
+    return { ...line, tokens: [...line.tokens.slice(0, start), ...list, ...line.tokens.slice(end + 1)] };
+  });
+  return { model: next, changed };
 }
 
 /** Updates everything that depends on the given tokens, inputs before results. Overridden fields stay, and so do fields that cannot be worked out. */
@@ -127,12 +131,14 @@ export function wordsAround(sheet: Sheet, id: string): Formula | null {
 /**
  * One typed change. Correcting a word that was doubtful is fixing the reading, not the document, so
  * it changes nothing else: the original must first be shown as it was written.
+ *
+ * @param meant true when the user asked for a change, so it cannot be a corrected reading
  */
-export function edit(model: DocumentModel, id: string, text: string): Result & { reading: boolean } {
+export function edit(model: DocumentModel, id: string, text: string, meant = false): Result & { reading: boolean } {
   const sheet = new Sheet(model);
   const t = sheet.token(id);
   if (!t || text === t.text) return { model, changed: [], reading: false };
-  const reading = doubted(t);
+  const reading = !meant && doubted(t);
   let next = link(replaceLine(model, sheet, id, (l) => ({ ...l, tokens: l.tokens.map((o) => (o === t ? written(o, text, model) : o)) })), reading);
   if (reading || model.recalculation === 'off') return { model: next, changed: [], reading };
   const after = new Sheet(next);

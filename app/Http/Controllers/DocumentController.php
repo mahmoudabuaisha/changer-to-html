@@ -2,19 +2,20 @@
 
 namespace App\Http\Controllers;
 
+use App\Documents\Commander;
 use App\Documents\DocumentAnalyzer;
-use App\Documents\DocumentBuilder;
 use App\Documents\ModelValidator;
 use App\Documents\PipelineException;
 use App\Documents\Proofreader;
+use App\Documents\Revisions;
 use App\Documents\Toolbox;
+use App\Http\Requests\CommandRequest;
 use App\Http\Requests\CornersRequest;
 use App\Http\Requests\StoreDocumentRequest;
 use App\Jobs\ConvertDocument;
 use App\Models\Document;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -58,55 +59,12 @@ class DocumentController extends Controller
         return response()->json($this->summary($document));
     }
 
-    public function update(Request $request, Document $document, ModelValidator $validator): JsonResponse
+    public function update(Request $request, Document $document, ModelValidator $validator, Revisions $revisions): JsonResponse
     {
         $model = json_decode($request->getContent(), true);
         abort_unless(is_array($model) && $document->status === 'ready' && $validator->isValid($request->getContent()), 422, 'invalid_model');
 
-        return DB::transaction(function () use ($model, $document) {
-            $doc = Document::lockForUpdate()->findOrFail($document->id);
-            abort_if($model['revision'] !== $doc->revision, 409, 'stale_revision');
-
-            $before = $this->tokens(json_decode($doc->model, true));
-            $changes = [];
-            foreach ($model['pages'] as &$page) {
-                foreach ($page['elements'] as &$e) {
-                    if (! isset($e['body'])) {
-                        continue;
-                    }
-                    foreach ($e['body']['lines'] as &$line) {
-                        foreach ($line['tokens'] as &$t) {
-                            $old = $before[$t['id']] ?? null;
-                            unset($before[$t['id']]);
-                            // What the original said is written once; an editor cannot rewrite it.
-                            $t['evidence']['originalText'] = $old['evidence']['originalText'] ?? null;
-                            if (($old['text'] ?? null) !== $t['text']) {
-                                $changes[] = [$t['id'], $old['text'] ?? null, $t['text']];
-                            }
-                        }
-                        unset($t);
-                    }
-                    unset($line);
-                }
-                unset($e);
-            }
-            unset($page);
-            foreach ($before as $id => $old) {
-                $changes[] = [$id, $old['text'], null];
-            }
-
-            $stored = json_decode($doc->model, true);
-            $model['revision'] = $doc->revision + 1;
-            $model['id'] = $stored['id'];
-            $model['convertedContentHash'] = $stored['convertedContentHash'];
-            $model['contentHash'] = DocumentBuilder::contentHash($model['pages']);
-            $doc->update(['model' => json_encode($model, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), 'revision' => $model['revision']]);
-            foreach ($changes as [$id, $old, $new]) {
-                $doc->changes()->create(['revision' => $model['revision'], 'token_id' => $id, 'old_value' => $old, 'new_value' => $new, 'created_at' => now()]);
-            }
-
-            return response()->json(['revision' => $model['revision'], 'contentHash' => $model['contentHash'], 'changes' => count($changes)]);
-        });
+        return response()->json($revisions->save($document, $model));
     }
 
     /** Asks again for spelling mistakes, on the text as it is saved now. */
@@ -121,6 +79,38 @@ class DocumentController extends Controller
         }
 
         return response()->json(['notes' => $notes, 'cost_micro_usd' => $document->cost_micro_usd]);
+    }
+
+    /** Asks Claude about a sentence the browser could not understand by itself. Nothing is changed here. */
+    public function command(CommandRequest $request, Document $document, Commander $commander, DocumentAnalyzer $analyzer): JsonResponse
+    {
+        abort_unless($document->status === 'ready' && $document->revision === $request->integer('revision'), 409, 'stale_revision');
+        abort_unless($analyzer->name() === 'claude', 409, 'needs_key');
+        try {
+            $answer = $commander->understand($document, $request->validated('text'), $request->validated('today'));
+        } catch (PipelineException $e) {
+            abort(502, $e->getMessage());
+        }
+
+        return response()->json($answer + ['cost_micro_usd' => $document->cost_micro_usd]);
+    }
+
+    /** Reads the original file again from the start. The present version is kept in the history. */
+    public function reconvert(Request $request, Document $document, DocumentAnalyzer $analyzer, Revisions $revisions): JsonResponse
+    {
+        abort_if($document->from_template, 409, 'made_from_template');
+        $other = Document::where(['file_hash' => $document->file_hash, 'analyzer' => $analyzer->name()])->whereKeyNot($document->id)->exists();
+        abort_if($other, 409, 'read_elsewhere');
+        $revision = $request->validate(['revision' => ['required', 'integer']])['revision'];
+        $claimed = Document::whereKey($document->id)->where(['status' => 'ready', 'revision' => $revision])->update(['status' => 'queued', 'error' => null, 'page' => 0]);
+        abort_unless($claimed === 1, 409, 'stale_revision');
+        $revisions->keep($document, 'reconvert');
+        $revisions->archive($document, $revision);
+        File::deleteDirectory($document->dir('pages'));
+        File::delete($document->dir('pages.json'));
+        ConvertDocument::dispatch($document->id);
+
+        return response()->json($this->summary($document->refresh()), 202);
     }
 
     public function retry(Document $document): JsonResponse
@@ -141,12 +131,13 @@ class DocumentController extends Controller
     }
 
     /** Straightens one page again from the corners the user placed. Edits on that page are replaced. */
-    public function corners(CornersRequest $request, Document $document, int $page): JsonResponse
+    public function corners(CornersRequest $request, Document $document, int $page, Revisions $revisions): JsonResponse
     {
         abort_unless(is_file($document->pageDir($page).'/raw.png'), 404);
         // Only one request can claim the document, so two conversions never run on it together.
         $claimed = Document::whereKey($document->id)->where(['status' => 'ready', 'revision' => $request->integer('revision')])->update(['status' => 'queued', 'error' => null, 'page' => $page]);
         abort_unless($claimed === 1, 409, 'stale_revision');
+        $revisions->keep($document, 'corners');
         $next = $document->nextDir($page);
         File::deleteDirectory($next);
         File::ensureDirectoryExists($next);
@@ -159,7 +150,7 @@ class DocumentController extends Controller
 
     public function asset(Document $document, string $hash): BinaryFileResponse
     {
-        $file = $this->assetFile($document, $hash);
+        $file = $document->assetFile($hash);
         abort_if($file === null, 404);
 
         return response()->file($file, ['Content-Type' => 'image/png', 'Cache-Control' => 'private, max-age=31536000, immutable']);
@@ -173,7 +164,7 @@ class DocumentController extends Controller
         foreach ($model['pages'] as $page) {
             foreach ($page['elements'] as $e) {
                 if (isset($e['asset'])) {
-                    $assets[$e['asset']] = $this->assetFile($document, substr($e['asset'], 7)) ?? abort(500, 'helper_failed');
+                    $assets[$e['asset']] = $document->assetFile(substr($e['asset'], 7)) ?? abort(500, 'helper_failed');
                 }
             }
         }
@@ -189,34 +180,9 @@ class DocumentController extends Controller
         return response()->download($final, "{$document->title}.pdf")->deleteFileAfterSend();
     }
 
-    private function assetFile(Document $d, string $hash): ?string
-    {
-        return File::glob($d->dir("pages/*/$hash.png"))[0] ?? null;
-    }
-
     /** @return array<string, mixed> */
     private function summary(Document $d): array
     {
-        return $d->only(['id', 'title', 'analyzer', 'status', 'step', 'error', 'revision', 'cost_micro_usd', 'page', 'page_count']) + ['updated_at' => $d->updated_at->toIso8601String()];
-    }
-
-    /**
-     * @param  array<string, mixed>  $model
-     * @return array<string, array<string, mixed>>
-     */
-    private function tokens(array $model): array
-    {
-        $out = [];
-        foreach ($model['pages'] as $page) {
-            foreach ($page['elements'] as $e) {
-                foreach ($e['body']['lines'] ?? [] as $line) {
-                    foreach ($line['tokens'] as $t) {
-                        $out[$t['id']] = $t;
-                    }
-                }
-            }
-        }
-
-        return $out;
+        return $d->only(['id', 'title', 'analyzer', 'status', 'step', 'error', 'revision', 'cost_micro_usd', 'page', 'page_count', 'from_template']) + ['updated_at' => $d->updated_at->toIso8601String()];
     }
 }

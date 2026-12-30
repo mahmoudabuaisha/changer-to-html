@@ -73,6 +73,9 @@ for (const [code, [a, b, c, d]] of Object.entries(ENGLISH)) currency(code, [[a, 
 for (const [w, m] of [...UNITS, ...COINS]) if (!arabicWords.has(w)) put(EN, m, w);
 put(EN, { k: 'main', codes: ['ILS'], v: 1 }, 'nis', 'sheqels', 'sheqel'); put(EN, { k: 'filler' }, 'us', 'american', 'jordanian', 'israeli', 'new', 'sterling', 'saudi', 'kuwaiti', 'qatari', 'uae', 'emirati', 'egyptian', 'bahraini');
 
+/** "دينار أردني" must not become "دولار أردني". */
+export const withoutNation = (list: string[]): string[] => list.filter((w) => !ADJECTIVES.some((a) => plainWord(w) === plainWord(a) || plainWord(w) === plainWord(`${a}ا`) || plainWord(w) === plainWord(`${a}ة`)) && !/^(us|american|jordanian|israeli|new|sterling|saudi|kuwaiti|qatari|uae|emirati|egyptian|bahraini)$/i.test(w));
+
 export type WordsLanguage = 'ar' | 'en';
 /** exact is false when a word had to be matched despite a wrong letter. */
 export interface Reading { amount: Dec; language: WordsLanguage; start: number; end: number; exact: boolean; codes: string[] | null }

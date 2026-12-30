@@ -1,8 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
 import { api, ApiError } from '../api.ts';
-import { fitText } from '../render/fit.ts';
-import { naturalWidth } from '../render/measure.ts';
+import { relayout } from '../render/relayout.ts';
 import { check, type Finding } from '../logic/findings.ts';
 import { link } from '../logic/link.ts';
 import { compute, doubted, edit, recalculate, setOverride, wordsAround } from '../logic/recalc.ts';
@@ -77,25 +76,14 @@ export const useEditor = defineStore('editor', () => {
     timer = setTimeout(() => void save(), 700);
   }
 
-  /** Lays out again only the elements whose text changed, so nothing else can move. */
-  function relayout(before: DocumentModel, after: DocumentModel): DocumentModel {
-    const old = new Map(before.pages.flatMap((p) => p.elements.map((e) => [e.id, e])));
-    const text = (e: TextElement | CellElement): string => JSON.stringify(e.body.lines.map((l) => l.tokens.map((t) => t.text)));
-    return { ...after, pages: after.pages.map((page) => {
-      if (page.elements.every((e) => old.get(e.id) === e)) return page;
-      return { ...page, elements: page.elements.map((e) => {
-        const o = old.get(e.id);
-        if ((e.type !== 'text' && e.type !== 'cell') || !o || o.type !== e.type || text(o as typeof e) === text(e)) return e;
-        const untouched = e.body.lines.every((l) => l.tokens.every((t) => t.text === t.evidence.originalText));
-        return { ...e, body: { ...e.body, fit: untouched ? { mode: 'auto' as const, scale: 1, extendMm: { left: 0, right: 0 }, overflow: false } : fitText(e, page, naturalWidth(e)) } };
-      }) };
-    }) };
-  }
-
   /** One undo step. `touched` are the fields that changed by themselves; they light up for a moment. */
   function apply(next: DocumentModel, touched: string[] = []): void {
     if (next === model.value || !model.value) return;
-    commit(relayout(model.value, next));
+    adopt(relayout(model.value, next), touched);
+  }
+  /** Takes a model that is already laid out, such as a preview the user agreed to. */
+  function adopt(next: DocumentModel, touched: string[]): void {
+    commit(next);
     clearTimeout(flashTimer);
     flashed.value = touched;
     if (touched.length) flashTimer = setTimeout(() => { flashed.value = []; }, 2500);
@@ -206,5 +194,5 @@ export const useEditor = defineStore('editor', () => {
     if ((saveState.value as SaveState) === 'unsaved') await save();
   }
 
-  return { id, model, selected, saveState, error, revision, index, current, doubts, overflows, pageCount, pageNumber, cleanImage, past, future, findings, formula, overridden, flashed, corrected, reviewing, load, setText, accept, chooseDate, fix, useComputed, ignore, showIgnored, setRecalculation, updateTotals, proofread, answer, undo, redo, nextDoubt, save };
+  return { id, model, selected, saveState, error, revision, index, current, doubts, overflows, pageCount, pageNumber, cleanImage, past, future, findings, formula, overridden, flashed, corrected, reviewing, load, adopt, setText, accept, chooseDate, fix, useComputed, ignore, showIgnored, setRecalculation, updateTotals, proofread, answer, undo, redo, nextDoubt, save };
 });

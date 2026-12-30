@@ -5,7 +5,7 @@
 import type { Currency, Digits, NumberFormat, TokenKind, Value } from '../render/types.ts';
 import { type Dec, MINOR_DIGITS, round } from './decimal.ts';
 
-const SIGNS: Record<string, string> = { '₪': 'ILS', $: 'USD', '€': 'EUR', '£': 'GBP' };
+export const SIGNS: Record<string, string> = { '₪': 'ILS', $: 'USD', '€': 'EUR', '£': 'GBP' };
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const NUMBER = /^(?<open>\()?(?<neg>-)?(?<before>[₪$€£%٪])?(?<sp>\s?)(?<neg2>-)?(?<num>\d+(?:[.,٬٫']\d+)*)(?<after>[₪$€£%٪])?(?<neg3>-)?(?<close>\))?$/u;
 const ZERO: Record<Digits, number> = { latin: 48, arabic_indic: 0x660, extended_arabic_indic: 0x6f0 };
@@ -92,6 +92,14 @@ function parseDate(text: string): Value | null {
   m = /^(\d{1,2}) ([A-Za-z]+) (\d{4})$/.exec(plain);
   const month = m ? MONTHS.indexOf(m[2].toLowerCase()) : -1;
   return m && month >= 0 ? make(iso(+m[3], month + 1, +m[1]), [], `${'d'.repeat(m[1].length)} MMMM yyyy`, 'en') : null;
+}
+
+/** Writes a date in the pattern and digits of the one it replaces. */
+export function writeDate(iso: string, like: Extract<Value, { type: 'date' }>): string {
+  const [y, m, d] = iso.split('-');
+  const month = MONTHS[Number(m) - 1];
+  const text = like.displayPattern.replace(/yyyy|MMMM|MM|M|dd|d/g, (p) => ({ yyyy: y, MMMM: month[0].toUpperCase() + month.slice(1), MM: m, M: String(Number(m)), dd: d, d: String(Number(d)) })[p]!);
+  return inDigits(text, like.digits);
 }
 
 /** Writes a new amount the way the old text was written: digits, separators, sign and symbol. */

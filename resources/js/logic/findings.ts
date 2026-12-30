@@ -7,7 +7,7 @@ import { almost, plainWord } from './text.ts';
 import { parseValue } from './values.ts';
 
 export type FindingKind = 'line_total' | 'subtotal' | 'discount' | 'taxable_amount' | 'tax_amount' | 'grand_total' | 'balance_due' | 'amount_in_words'
-  | 'date_impossible' | 'date_order' | 'row_repeated' | 'number_repeated' | 'number_missing' | 'currency_mixed' | 'name_differs' | 'iban' | 'spelling';
+  | 'date_impossible' | 'date_order' | 'row_repeated' | 'number_repeated' | 'number_missing' | 'currency_mixed' | 'name_differs' | 'iban' | 'spelling' | 'not_updated';
 /** reading: something here was hard to read, so the page itself may be right. document: everything was read clearly. */
 export interface Finding {
   key: string; kind: FindingKind; source: 'document' | 'reading'; token: string; related: string[];
@@ -50,6 +50,10 @@ export function check(model: DocumentModel): Finding[] {
     const raw = evaluate(f, sheet);
     const value = decOf(target.value);
     const expected = raw && signLike(f, raw, sheet);
+    // Something it depends on was changed, but another part cannot be read, so this amount is still the old one.
+    const edited = (id: string): boolean => { const t = sheet.token(id); return t !== null && t.text !== t.evidence.originalText; };
+    const unread = ids.slice(1).find((id) => sheet.value(id) === null);
+    if (!raw && unread && !edited(f.target) && ids.slice(1).some((id) => id !== unread && edited(id))) return report('not_updated', [unread, f.target], { written: target.text, why: text(unread), reading: true });
     if (!expected || !value || ids.some((id) => doubted(sheet.token(id)))) {
       const better = reread(f, ids, value);
       if (better) { report(kind, [better.token, ...ids], { written: text(better.token), expected: better.text, why: explain(f, better), fix: better, reading: true }); return; }

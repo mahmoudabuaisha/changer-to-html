@@ -120,4 +120,10 @@ final class LocalAnalyzer implements DocumentAnalyzer
 
         return $word;
     }
+
+    /** Common commands are understood in the browser. Anything else needs Claude. */
+    public function interpret(string $sentence, array $lines, string $today): Command
+    {
+        throw new PipelineException('needs_key');
+    }
 }

@@ -104,6 +104,34 @@ class ClaudeAnalyzerTest extends TestCase
         $this->postJson("/api/documents/{$doc->id}/proofread")->assertStatus(409)->assertJsonPath('message', 'needs_key');
     }
 
+    public function test_a_command_becomes_operations_on_known_items(): void
+    {
+        config(['documents.analyzer' => 'claude']);
+        $model = ['pages' => [['elements' => [
+            ['type' => 'table', 'id' => 'el_t', 'columns' => [['id' => 'col_1', 'role' => 'line_unit_price']], 'rows' => [['id' => 'row_1']]],
+            ['type' => 'cell', 'id' => 'el_1', 'tableId' => 'el_t', 'rowId' => 'row_1', 'columnId' => 'col_1', 'body' => ['lines' => [['tokens' => [['id' => 'tk_2', 'text' => '435.00', 'kind' => 'money']]]]]],
+        ]]]];
+        $doc = Document::create(['title' => 'x', 'file_hash' => 'h', 'analyzer' => 'claude', 'extension' => 'png', 'status' => 'ready', 'revision' => 3, 'model' => json_encode($model)]);
+        $body = ['text' => 'زد الأسعار 5% وأضف خصم 10%', 'today' => '2026-12-30', 'revision' => 3];
+        $ask = function (string $mode) use ($doc, $body) {
+            file_put_contents("{$this->dir}/mode", $mode);
+
+            return $this->postJson("/api/documents/{$doc->id}/command", $body);
+        };
+
+        $ask('ok')->assertOk()->assertJsonPath('operations', [['op' => 'multiply', 'tokens' => ['tk_2'], 'factor' => '1.05'], ['op' => 'discount', 'percent' => '10']]);
+        $this->assertGreaterThan(0, $doc->fresh()->cost_micro_usd);
+        $content = json_decode((string) file_get_contents("{$this->dir}/request.json"), true)['body']['messages'][0]['content'];
+        $this->assertStringContainsString('page=1 table=el_t row=row_1 column=line_unit_price [tk_2] 435.00', $content[0]['text']);
+        $this->assertStringContainsString("<request>\nزد الأسعار 5% وأضف خصم 10%\n</request>", $content[1]['text'], 'the request stands apart from the document');
+        $this->assertSame(json_encode($model), $doc->fresh()->model, 'nothing changes before the user applies it');
+
+        $ask('question')->assertOk()->assertJson(['status' => 'question', 'message' => 'أي سطر؟', 'operations' => []]);
+        $ask('stranger')->assertStatus(502)->assertJsonPath('message', 'command_unclear');
+        config(['documents.analyzer' => 'local']);
+        $ask('ok')->assertStatus(409)->assertJsonPath('message', 'needs_key');
+    }
+
     public function test_failures_have_clear_codes(): void
     {
         foreach (['401' => 'api_key_rejected', 'refusal' => 'api_refused', 'cut' => 'api_incomplete'] as $mode => $code) {

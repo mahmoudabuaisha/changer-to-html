@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
-import { api, ApiError, type Summary } from '../api.ts';
-import { errorText, locale, t } from '../i18n.ts';
+import { api, ApiError, type Summary, type TemplateSummary } from '../api.ts';
+import { errorText, t, when } from '../i18n.ts';
 import LocaleSwitch from './LocaleSwitch.vue';
 
-const emit = defineEmits<{ open: [id: number] }>();
+const emit = defineEmits<{ open: [id: number]; fill: [id: number] }>();
+const templates = ref<TemplateSummary[]>([]);
+const removing = ref<number | null>(null);
 const docs = ref<Summary[] | null>(null);
 const analyzer = ref<'local' | 'claude'>('local');
 const error = ref<string | null>(null);
@@ -38,9 +40,12 @@ async function retry(id: number): Promise<void> {
   await refresh();
 }
 const pasted = (e: ClipboardEvent): void => { if (e.clipboardData?.files.length) void upload(e.clipboardData.files); };
-const when = (iso: string): string => new Intl.DateTimeFormat(locale.value === 'ar' ? 'ar-u-nu-latn' : 'en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
 
-onMounted(() => { void refresh(); addEventListener('paste', pasted); });
+async function remove(id: number): Promise<void> {
+  try { await api.deleteTemplate(id); templates.value = await api.templates(); } catch (e) { fail(e); }
+  removing.value = null;
+}
+onMounted(() => { void refresh(); api.templates().then((l) => { templates.value = l; }, fail); addEventListener('paste', pasted); });
 onUnmounted(() => { gone = true; clearTimeout(timer); removeEventListener('paste', pasted); });
 </script>
 
@@ -63,6 +68,27 @@ onUnmounted(() => { gone = true; clearTimeout(timer); removeEventListener('paste
     </section>
 
     <p v-if="error" role="alert" class="rounded-md bg-bad-soft px-4 py-3 text-bad">{{ errorText(error) }}</p>
+
+    <section v-if="templates.length">
+      <h2 class="mb-3 font-bold">{{ t('templates') }}</h2>
+      <ul class="divide-y divide-line rounded-lg border border-line bg-panel">
+        <li v-for="x in templates" :key="x.id" class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3" data-test="template">
+          <div class="min-w-0 flex-1">
+            <p class="truncate font-medium"><bdi>{{ x.title }}</bdi></p>
+            <p v-if="removing === x.id" class="text-sm text-bad">{{ t('templateRemoveHint') }}</p>
+            <p v-else-if="x.next_number" class="text-sm text-muted">{{ t('nextNumber') }} <bdi>{{ x.next_number }}</bdi></p>
+          </div>
+          <template v-if="removing === x.id">
+            <button class="btn border-bad text-bad" data-test="template-remove-yes" @click="remove(x.id)">{{ t('templateRemove') }}</button>
+            <button class="btn" @click="removing = null">{{ t('cancel') }}</button>
+          </template>
+          <template v-else>
+            <button class="btn" data-test="template-remove" @click="removing = x.id">{{ t('templateRemove') }}</button>
+            <button class="btn btn-main" data-test="template-fill" @click="emit('fill', x.id)">{{ t('templateFill') }}</button>
+          </template>
+        </li>
+      </ul>
+    </section>
 
     <section v-if="docs">
       <h2 class="mb-3 font-bold">{{ t('recent') }}</h2>

@@ -20,6 +20,12 @@ if (isset(json_decode((string) file_get_contents('php://input'), true)['output_c
         ['line' => 'l77', 'word' => 'فاتوره', 'suggestion' => 'x', 'note' => 'no such line', 'kind' => 'spelling'],
     ]], JSON_UNESCAPED_UNICODE);
 }
+if (isset(json_decode((string) file_get_contents('php://input'), true)['output_config']['format']['schema']['properties']['operations'])) {
+    $op = fn (array $o): array => $o + ['tokens' => [], 'target' => null, 'value' => null, 'text' => null, 'quantity' => null, 'price' => null];
+    $text = json_encode($mode === 'question'
+        ? ['status' => 'question', 'message' => 'أي سطر؟', 'operations' => []]
+        : ['status' => 'operations', 'message' => '', 'operations' => [$op(['op' => 'multiply', 'tokens' => [$mode === 'stranger' ? 'tk_99' : 'tk_2'], 'value' => '1.05']), $op(['op' => 'discount_percent', 'value' => '10'])]], JSON_UNESCAPED_UNICODE);
+}
 $stop = $mode === 'refusal' ? 'refusal' : ($mode === 'cut' ? 'max_tokens' : 'end_turn');
 header('Content-Type: text/event-stream');
 foreach ([

@@ -3,6 +3,7 @@
 namespace Tests\Support;
 
 use App\Documents\Analysis;
+use App\Documents\Command;
 use App\Documents\Comparison;
 use App\Documents\DocumentAnalyzer;
 use App\Documents\LocalAnalyzer;
@@ -45,5 +46,10 @@ final class ScriptedAnalyzer implements DocumentAnalyzer
         $this->comparisons++;
 
         return new Comparison($this->differences ? ($this->differences)($lines, $this->comparisons) : []);
+    }
+
+    public function interpret(string $sentence, array $lines, string $today): Command
+    {
+        return (new LocalAnalyzer)->interpret($sentence, $lines, $today);
     }
 }

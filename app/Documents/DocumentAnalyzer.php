@@ -30,4 +30,11 @@ interface DocumentAnalyzer
      * @param  array<string, string>  $lines  text by line id
      */
     public function proofread(array $lines): Proofreading;
+
+    /**
+     * Turns a sentence into operations on the document. Amounts that follow from others are never asked for.
+     *
+     * @param  list<string>  $lines  the document's text with the id of every item
+     */
+    public function interpret(string $sentence, array $lines, string $today): Command;
 }

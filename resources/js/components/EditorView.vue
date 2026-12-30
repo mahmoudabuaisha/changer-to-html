@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
-import { api, ApiError } from '../api.ts';
+import { api, ApiError, type Summary } from '../api.ts';
 import { errorText, t } from '../i18n.ts';
+import { loadFonts } from '../render/relayout.ts';
 import { useEditor } from '../stores/editor.ts';
+import { useProposal } from '../stores/proposal.ts';
 import type { Page } from '../render/types.ts';
+import CommandBar from './CommandBar.vue';
 import CheckReport from './CheckReport.vue';
 import CornersDialog from './CornersDialog.vue';
 import FindingsPanel from './FindingsPanel.vue';
@@ -11,10 +14,13 @@ import Inspector from './Inspector.vue';
 import LocaleSwitch from './LocaleSwitch.vue';
 import PageCanvas from './PageCanvas.vue';
 import SourcePage from './SourcePage.vue';
+import TemplateDialog from './TemplateDialog.vue';
+import VersionsDialog from './VersionsDialog.vue';
 
 const props = defineProps<{ docId: number }>();
-const emit = defineEmits<{ leave: [] }>();
+const emit = defineEmits<{ leave: []; template: [id: number] }>();
 const store = useEditor();
+const proposal = useProposal();
 const error = ref<string | null>(null);
 const zoom = ref(0.7);
 const overlay = ref(false);
@@ -27,7 +33,11 @@ const editPane = ref<HTMLElement>();
 const canvas = ref<InstanceType<typeof PageCanvas>[]>([]);
 
 const pages = computed(() => store.model?.pages ?? []);
-const analyzer = ref<'local' | 'claude'>('local');
+const shownPages = computed(() => proposal.shown?.pages ?? []);
+const analyzer = ref<Summary['analyzer']>('local');
+const fromTemplate = ref(false);
+const dialog = ref<'versions' | 'template' | 'reread' | null>(null);
+const menu = ref<HTMLDetailsElement>();
 const inView = ref(1);
 const page = computed(() => pages.value[inView.value - 1] ?? pages.value[0] ?? null);
 const checked = computed(() => store.current?.page ?? page.value);
@@ -63,12 +73,30 @@ function goTo(n: number): void {
 async function open(): Promise<void> {
   const doc = await api.get(props.docId);
   if (!doc.model) return emit('leave');
-  const families = new Set(doc.model.pages.flatMap((p) => p.elements.flatMap((e) => (e.type === 'text' || e.type === 'cell' ? [e.body.style.fontFamily] : []))));
-  await Promise.all([...families].flatMap((f) => [400, 700].map((w) => document.fonts.load(`${w} 16px "${f}"`, 'أب ab 12'))));
+  await loadFonts(doc.model);
+  proposal.clear();
   store.load(props.docId, doc.model);
   store.revision = doc.revision;
   analyzer.value = doc.analyzer;
+  fromTemplate.value = doc.from_template;
 }
+
+function choose(what: 'versions' | 'template' | 'reread'): void {
+  if (menu.value) menu.value.open = false;
+  proposal.clear();
+  dialog.value = what;
+}
+/** Work on the server that needs the document as it is on the screen. */
+async function onSaved(work: () => Promise<void>): Promise<void> {
+  dialog.value = null;
+  error.value = null;
+  try {
+    await store.save();
+    if (store.saveState === 'saved') await work();
+  } catch (e) { error.value = e instanceof ApiError ? e.message : 'unexpected'; }
+}
+const restore = (version: number): Promise<void> => onSaved(async () => { await api.restore(props.docId, version, store.revision); await open(); });
+const reread = (): Promise<void> => onSaved(async () => { await api.reconvert(props.docId, store.revision); await reconverted(); });
 
 /** One page is being converted again. The editor is covered until the new page is ready. */
 async function reconverted(): Promise<void> {
@@ -104,13 +132,15 @@ async function exportPdf(force = false): Promise<void> {
 }
 
 function key(e: KeyboardEvent): void {
+  if (dialog.value) return;
   const typing = (e.target as HTMLElement).matches('input, textarea, [contenteditable]:not([contenteditable=false])');
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     if (k === 's') { e.preventDefault(); void store.save(); }
     else if (k === 'p') { e.preventDefault(); void exportPdf(); }
-    else if (!typing && k === 'z') { e.preventDefault(); if (e.shiftKey) store.redo(); else store.undo(); }
-    else if (!typing && k === 'y') { e.preventDefault(); store.redo(); }
+    else if (!typing && k === 'z') { e.preventDefault(); proposal.clear(); if (e.shiftKey) store.redo(); else store.undo(); }
+    else if (!typing && k === 'y') { e.preventDefault(); proposal.clear(); store.redo(); }
+  } else if (!typing && proposal.preview && e.key === 'Escape') { proposal.clear();
   } else if (!typing && store.selected && e.key === 'Enter' && !(e.target as HTMLElement).closest('button')) {
     e.preventDefault();
     for (const c of canvas.value) c.startTyping(store.selected);
@@ -135,8 +165,8 @@ onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEven
       <button class="btn" @click="emit('leave')">{{ t('back') }}</button>
       <h1 class="min-w-0 truncate px-2 font-bold"><bdi>{{ store.model?.title }}</bdi></h1>
       <span class="me-auto text-sm" :class="store.saveState === 'saveFailed' ? 'text-bad' : 'text-muted'" role="status" data-test="save-state" :data-state="store.saveState">{{ t(store.saveState) }}</span>
-      <button class="btn" :disabled="!store.past.length" data-test="undo" @click="store.undo()">{{ t('undo') }}</button>
-      <button class="btn" :disabled="!store.future.length" @click="store.redo()">{{ t('redo') }}</button>
+      <button class="btn" :disabled="!store.past.length" data-test="undo" @click="proposal.clear(); store.undo()">{{ t('undo') }}</button>
+      <button class="btn" :disabled="!store.future.length" @click="proposal.clear(); store.redo()">{{ t('redo') }}</button>
       <button class="btn" :aria-pressed="overlay" data-test="overlay" @click="overlay = !overlay">{{ t(overlay ? 'sideBySide' : 'overlay') }}</button>
       <label v-if="overlay" class="flex items-center gap-2 text-sm">{{ t('blend') }}<input v-model.number="blend" type="range" min="0" max="100" class="w-28 accent-act"></label>
       <div class="flex items-center gap-1" dir="ltr" role="group" :aria-label="t('zoom')">
@@ -149,10 +179,20 @@ onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEven
         <span class="text-sm tabular-nums" data-test="page-number">{{ t('page') }} <bdi>{{ inView }} / {{ pages.length }}</bdi></span>
         <button class="btn" :disabled="inView >= pages.length" :aria-label="t('pageNext')" data-test="page-next" @click="goTo(inView + 1)">↓</button>
       </div>
+      <details ref="menu" class="relative" @keydown.escape="menu!.open = false">
+        <summary class="btn cursor-pointer list-none" data-test="more">{{ t('more') }}</summary>
+        <div class="absolute end-0 z-10 mt-1 flex w-56 flex-col rounded-md border border-line bg-panel py-1 shadow-sm">
+          <button class="px-4 py-2 text-start hover:bg-act-soft" data-test="menu-versions" @click="choose('versions')">{{ t('versions') }}</button>
+          <button class="px-4 py-2 text-start hover:bg-act-soft" data-test="menu-template" @click="choose('template')">{{ t('templateSave') }}</button>
+          <button v-if="!fromTemplate" class="px-4 py-2 text-start hover:bg-act-soft" data-test="menu-reread" @click="choose('reread')">{{ t('reread') }}</button>
+        </div>
+      </details>
       <LocaleSwitch />
       <button class="btn btn-main" :disabled="exporting || !page" data-test="pdf" @click="exportPdf()">{{ t(exporting ? 'exporting' : 'pdf') }}</button>
     </header>
     <p v-if="error ?? store.error" role="alert" class="bg-bad-soft px-4 py-2 text-bad">{{ errorText(error ?? store.error) }}</p>
+
+    <CommandBar v-if="page" @restore="restore" />
 
     <div v-if="page" class="flex min-h-0 flex-1">
       <div class="flex min-w-0 flex-1 gap-px">
@@ -170,9 +210,9 @@ onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEven
         </section>
         <section ref="editPane" class="min-w-0 flex-1 overflow-auto p-4" :aria-label="t('editable')" @scroll.passive="scrolled">
           <h2 class="mb-2 flex h-7 items-center text-sm font-medium text-muted">{{ t('editable') }}</h2>
-          <div v-for="p in pages" :key="p.id" class="relative mx-auto mb-6 bg-white shadow-sm last:mb-0" :style="box(p)" dir="ltr" data-sheet>
+          <div v-for="(p, i) in shownPages" :key="p.id" class="relative mx-auto mb-6 bg-white shadow-sm last:mb-0" :style="box(p)" dir="ltr" data-sheet>
             <PageCanvas ref="canvas" :page="p" :scale="zoom" @hover="hovered = $event" />
-            <div v-if="overlay" class="pointer-events-none absolute inset-0" :style="{ opacity: blend / 100 }"><SourcePage :page="p" :token="hovered ?? store.selected" :area="p === checked ? area : null" /></div>
+            <div v-if="overlay && pages[i]" class="pointer-events-none absolute inset-0" :style="{ opacity: blend / 100 }"><SourcePage :page="pages[i]" :token="hovered ?? store.selected" :area="pages[i] === checked ? area : null" /></div>
           </div>
         </section>
       </div>
@@ -180,6 +220,18 @@ onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEven
     </div>
 
     <CornersDialog v-if="adjusting" :page="adjusting" :number="store.pageNumber(adjusting)" @close="adjusting = null" @started="reconverted" />
+    <VersionsDialog v-if="dialog === 'versions'" @close="dialog = null" />
+    <TemplateDialog v-if="dialog === 'template'" :selected="store.selected" @close="dialog = null" @saved="emit('template', $event)" />
+    <div v-if="dialog === 'reread'" class="fixed inset-0 z-10 flex items-center justify-center bg-text/40" @keydown.escape="dialog = null">
+      <div class="w-96 rounded-lg bg-panel p-6" role="dialog" aria-modal="true" aria-labelledby="reread-title">
+        <h2 id="reread-title" class="mb-2 text-lg font-bold">{{ t('reread') }}</h2>
+        <p>{{ t('rereadHint') }}</p>
+        <div class="mt-5 flex justify-end gap-2">
+          <button class="btn" @click="dialog = null">{{ t('cancel') }}</button>
+          <button class="btn btn-main" data-test="reread-go" @click="reread">{{ t('reread') }}</button>
+        </div>
+      </div>
+    </div>
     <div v-if="working" class="fixed inset-0 z-10 flex items-center justify-center bg-desk/85" role="status" data-test="working">
       <p class="flex items-center gap-3 rounded-lg bg-panel px-6 py-4 shadow-sm"><span class="size-4 animate-spin rounded-full border-2 border-act border-t-transparent motion-reduce:animate-none" />{{ errorText(working) }}</p>
     </div>

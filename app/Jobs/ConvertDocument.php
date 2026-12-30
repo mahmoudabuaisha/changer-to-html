@@ -2,11 +2,13 @@
 
 namespace App\Jobs;
 
+use App\Documents\DocumentAnalyzer;
 use App\Documents\DocumentBuilder;
 use App\Documents\ModelValidator;
 use App\Documents\PagePipeline;
 use App\Documents\PipelineException;
 use App\Documents\Proofreader;
+use App\Documents\Revisions;
 use App\Documents\Toolbox;
 use App\Documents\ValueParser;
 use App\Models\Document;
@@ -27,7 +29,7 @@ class ConvertDocument implements ShouldQueue
     /** @param int|null $page convert only this page again, from the corners the user chose */
     public function __construct(public int $documentId, public ?int $page = null) {}
 
-    public function handle(PagePipeline $pipeline, DocumentBuilder $builder, ModelValidator $validator, Toolbox $tools, Proofreader $proofreader): void
+    public function handle(PagePipeline $pipeline, DocumentBuilder $builder, ModelValidator $validator, Toolbox $tools, Proofreader $proofreader, DocumentAnalyzer $analyzer): void
     {
         $doc = Document::find($this->documentId);
         if ($doc === null) {
@@ -37,6 +39,9 @@ class ConvertDocument implements ShouldQueue
             $doc->update(['status' => 'working', 'step' => 'opening', 'error' => null, 'page' => $this->page ?? 0]);
             [$model, $before] = $this->page === null ? $this->all($doc, $tools, $pipeline, $builder) : $this->one($doc, $this->page, $pipeline, $builder);
             $this->finish($doc, $model, $before, $validator, $tools, $proofreader);
+            if ($this->page === null) {
+                $doc->update(['analyzer' => $analyzer->name()]);
+            }
         } catch (Throwable $e) {
             $this->stop($doc, $e instanceof PipelineException ? $e->getMessage() : 'unexpected');
             if (! $e instanceof PipelineException) {
@@ -74,7 +79,8 @@ class ConvertDocument implements ShouldQueue
             $pages[] = $pipeline->build($doc, $doc->pageDir($i + 1), $i + 1, $info, $read[$i], $currency, 'p'.($i + 1).'x', fn (string $s) => $doc->update(['step' => $s, 'page' => $i + 1]));
         }
 
-        return [$builder->document($pages, $currency, "doc_{$doc->id}", $doc->title, $infos), null];
+        // A document that is read again goes on from its revision.
+        return [['revision' => $doc->revision + 1] + $builder->document($pages, $currency, "doc_{$doc->id}", $doc->title, $infos), null];
     }
 
     /**
@@ -100,6 +106,7 @@ class ConvertDocument implements ShouldQueue
         $model['convertedContentHash'] = $edited ?? $model['convertedContentHash'];
 
         return [$model, function () use ($doc, $dir, $n): void {
+            app(Revisions::class)->archive($doc, $doc->revision);
             File::deleteDirectory($doc->pageDir($n));
             File::moveDirectory($dir, $doc->pageDir($n));
         }];
@@ -123,13 +130,16 @@ class ConvertDocument implements ShouldQueue
         $doc->update(['model' => $json, 'revision' => $model['revision'], 'status' => 'ready', 'step' => null, 'page' => 0]);
     }
 
-    /** A finished document stays usable when only one page's new corners failed. */
+    /** A document that was finished before stays as it was when reading it again fails. */
     private function stop(Document $doc, string $code): void
     {
         if ($this->page !== null) {
             File::deleteDirectory($doc->nextDir($this->page));
         }
-        $doc->update(['status' => $this->page === null ? 'failed' : 'ready', 'error' => $code]);
+        if ($this->page === null && $doc->model !== null) {
+            app(Revisions::class)->unarchive($doc);
+        }
+        $doc->update(['status' => $doc->model === null ? 'failed' : 'ready', 'error' => $code]);
     }
 
     public function failed(): void

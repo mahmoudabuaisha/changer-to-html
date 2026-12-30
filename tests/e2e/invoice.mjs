@@ -18,8 +18,11 @@ const step = (s) => console.log('ok', s);
 
 await page.goto(url);
 assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
-await page.locator('[data-test=file]').setInputFiles('samples/images/invoice-ar-errors.png');
-const row = page.locator('[data-test=doc]', { hasText: 'invoice-ar-errors' });
+await page.locator('[data-test=file]').setInputFiles({
+  // Trailing bytes make this a new file, so it is never opened with the edits of an earlier run.
+  name: 'amount-edit.png', mimeType: 'image/png', buffer: Buffer.concat([fs.readFileSync('samples/images/invoice-ar-errors.png'), Buffer.from(String(Date.now()))]),
+});
+const row = page.locator('[data-test=doc]', { hasText: 'amount-edit' }).first();
 await row.locator('[data-test=open]').waitFor({ timeout: 60_000 });
 await shot('1-library');
 await row.locator('[data-test=open]').click();

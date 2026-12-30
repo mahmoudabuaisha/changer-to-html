@@ -1,6 +1,6 @@
 /** Working out what a computed field should say, from the values written on the page. */
 import type { DocumentModel, Element, Formula, Line, Page, Ref, TableElement, TextElement, CellElement, Token } from '../render/types.ts';
-import { abs, add, type Dec, dec, decOf, div, MINOR_DIGITS, mul, near, neg, round } from './decimal.ts';
+import { abs, add, type Dec, dec, decOf, div, mul, near, neg, round } from './decimal.ts';
 
 export interface Place { token: Token; line: Line; element: TextElement | CellElement; page: Page }
 const AMOUNTS = new Set(['line_total', 'subtotal', 'discount', 'taxable_amount', 'tax_amount', 'shipping', 'paid_amount', 'balance_due', 'grand_total']);
@@ -110,4 +110,3 @@ export function signLike(f: Formula, v: Dec, sheet: Sheet): Dec {
   if (t?.role !== 'discount') return v;
   return (sheet.value(f.target)?.n ?? 0n) < 0n ? neg(abs(v)) : abs(v);
 }
-export const minorDigits = (code: string | null | undefined): number => MINOR_DIGITS[code ?? ''] ?? 2;
