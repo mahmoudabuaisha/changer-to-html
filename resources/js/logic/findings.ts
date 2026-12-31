@@ -60,7 +60,16 @@ export function check(model: DocumentModel): Finding[] {
     }
     if (!expected) return; // an input is unreadable; it is already marked for review
     const want = amountText(sheet, f.target, expected);
-    report(kind, ids, { written: target.text, expected: want, why: explain(f, { token: f.target, text: want }), fix: { formula: f.id } });
+    report(kind, ids, { written: target.text, expected: want, why: explain(f, { token: f.target, text: want }), fix: { formula: f.id }, reading: obscure(f.target) || undefined });
+  }
+
+  /** Is there an amount beside this total whose label could not be read? Then the sum may simply be missing it. */
+  function obscure(id: string): boolean {
+    const at = model.pages.flatMap((p) => p.elements).find((e) => e.type === 'cell' && e.body.lines.flatMap((l) => l.tokens).some((t) => t.id === id));
+    if (at?.type !== 'cell') return false;
+    const rows = new Map<string, Token[]>();
+    for (const e of model.pages.flatMap((p) => p.elements)) if (e.type === 'cell' && e.tableId === at.tableId) rows.set(e.rowId, [...(rows.get(e.rowId) ?? []), ...e.body.lines.flatMap((l) => l.tokens)]);
+    return [...rows.values()].some((r) => r.some((t) => t.value?.type === 'money' && t.role === null) && r.some((t) => t.kind === 'word' && doubted(t)));
   }
 
   /** The reading of one doubtful item that would make the written numbers agree. */

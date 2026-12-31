@@ -463,36 +463,32 @@ def run(src, out, size=None, pdf=None, mode=None):
         s['id'], s['bg'] = f's{i + 1}', np.asarray(s.pop('fill'), np.float32)
 
     def read(s):
-        a, b = for_ocr(p, s)
-        text, conf, boxes, visual = ocr.tesseract(a)
-        line = ocr.paddle(b)
-        words = ocr.paddle_words(a, boxes) if len(boxes) > 1 and ocr.key(text) != ocr.key(line[0]) else line
-        return (text, conf, visual), line, words
+        return ocr.read(*for_ocr(p, s))
 
     if segs:
         read(segs[0])  # loads the model once before the threads start
     layer = method = None
     if pdf and segs:
         layer = pdf_layer.Layer(pdf[0], pdf[1], p.w, p.h)
-        method = pdf_layer.choose(layer, [s['px'] for s in segs], lambda i: [r[0] for r in read(segs[i])])
+        method = pdf_layer.choose(layer, [s['px'] for s in segs], lambda i: [r[0] for r in read(segs[i])[0].values()])
 
     def read_any(s):
         text = method(s['px']) if method else ''
         if text:
-            return [{'engine': 'pdf_text', 'text': text, 'confidence': 1}], layer.visual(s['px'])
-        t, d, dw = read(s)
-        return [{'engine': e, 'text': r[0], 'confidence': round(r[1], 3)} for e, r in (('tesseract', t), ('paddle', d), ('paddle_words', dw))], t[2]
+            return [{'engine': 'pdf_text', 'text': text, 'confidence': 1}], layer.visual(s['px']), None
+        readings, visual, parts = read(s)
+        return [{'engine': e, 'text': r[0], 'confidence': round(r[1], 3)} for e, r in readings.items()], visual, parts
 
     with ThreadPoolExecutor(4) as ex:
         reads = list(ex.map(read_any, segs))
     result = []
-    for s, (readings, visual) in zip(segs, reads):
+    for s, (readings, visual, parts) in zip(segs, reads):
         x, y, w, h = s['px']
         roi = p.img[y:y + h, x:x + w].reshape(-1, 3).astype(np.float32)
         dist = np.abs(roi - s['bg']).max(1) if 'gray' not in s else 255 - s['gray'].ravel()
         strong = roi[dist >= np.percentile(dist, 99)] if 'gray' not in s else s['ink'][None]
         cover = float(np.clip(dist / max(np.percentile(dist, 98), 1), 0, 1).mean())
-        result.append({'id': s['id'], 'ink': p.mm(x, y, w, h), 'inkPx': [x, y, w, h], 'cell': s['cell'], 'color': hexcolor(np.median(strong, axis=0)), 'coverage': round(cover, 4), 'visual': visual, 'readings': readings})
+        result.append({'id': s['id'], 'ink': p.mm(x, y, w, h), 'inkPx': [x, y, w, h], 'cell': s['cell'], 'color': hexcolor(np.median(strong, axis=0)), 'coverage': round(cover, 4), 'visual': visual, 'readings': readings, **({'parts': parts} if parts else {})})
 
     rules = []
     for m, hor in ((hm, True), (vm, False)):

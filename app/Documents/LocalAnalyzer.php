@@ -21,7 +21,7 @@ final class LocalAnalyzer implements DocumentAnalyzer
         $lines = [];
         foreach ($layout['segments'] as $segment) {
             $readings = array_column($segment['readings'], 'text', 'engine');
-            $text = $readings['pdf_text'] ?? $this->pick($readings);
+            $text = $readings['pdf_text'] ?? implode(' ', array_filter(array_map($this->pick(...), $segment['parts'] ?? [$readings]), fn (string $t): bool => $t !== ''));
             $lines[$segment['id']] = ['text' => $text === '' ? null : $text, 'role' => null, 'alternatives' => []];
         }
 
@@ -65,6 +65,9 @@ final class LocalAnalyzer implements DocumentAnalyzer
     /** @param array<string, string> $r */
     public function pick(array $r): string
     {
+        if (isset($r['numerals'])) {
+            return $r['numerals']; // the only engine made for ٠١٢٣; without a second voice it stays doubtful
+        }
         // Paddle often drops the space between a number and the word after it.
         $r = array_map(fn (string $t): string => preg_replace('/(?<=[\d%])(?=[\x{0620}-\x{064A}]{2})/u', ' ', $t) ?? $t, $r);
         $tess = Words::split($r['tesseract']);

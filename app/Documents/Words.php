@@ -14,10 +14,14 @@ final class Words
     /** Ignores only punctuation that never changes a value. */
     public static function key(string $word): string
     {
-        $word = preg_replace('/^%(\d+(?:[.,]\d+)?)$/u', '$1%', $word) ?? $word;
+        $word = preg_replace('/^[%٪](\d+(?:[.,٫]\d+)?)$/u', '$1%', $word) ?? $word;
+        // Eastern digits: the same mark or digit under another code, as the engines mix them.
+        $word = strtr($word, ['۰' => '٠', '۱' => '١', '۲' => '٢', '۳' => '٣', '۷' => '٧', '۸' => '٨', '۹' => '٩']);
+        $word = preg_replace('/(?<=[٠-٩])[،,٫](?=[٠-٩])/u', '٫', $word) ?? $word;
+        $word = preg_replace('/(?<=[٠-٩])٬(?=[٠-٩]{3}(?![٠-٩]))/u', '', $word) ?? $word; // grouping never changes the value
         $word = preg_replace('/^(\d+)\+$/u', '+$1', $word) ?? $word;
 
-        return preg_replace('/(?<=.)[:،,;.]+$/u', '', str_replace('ـ', '', $word)) ?? $word;
+        return preg_replace('/(?<=.)[:،,;.]+$/u', '', strtr($word, ['ـ' => '', '٪' => '%'])) ?? $word;
     }
 
     public static function hasArabic(string $s): bool

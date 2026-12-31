@@ -55,6 +55,27 @@ export function summaryKind(label: string): SummaryKind | null {
   return total ? 'total' : null;
 }
 
+const LABELS = ['خصم', 'فرعي', 'مجموع', 'اجمالي', 'ضريبه', 'متبقي', 'مدفوع'];
+
+/** What a label means. A word marked for review may be misread by a letter or two, so its nearest label is tried; its text stays. */
+function meaning(label: Token[]): SummaryKind | null {
+  const kind = summaryKind(textOf(label));
+  if (kind || !label.some((t) => t.evidence.review === 'doubtful')) return kind;
+  const nearest = (t: Token): string => {
+    if (t.kind !== 'word' || t.evidence.review !== 'doubtful') return t.text;
+    const w = words(t.text)[0] ?? '';
+    return LABELS.find((l) => w.length >= 3 && steps(w, l) <= (l.length > 3 ? 1 : 2) && [...l].filter((c) => w.includes(c)).length >= 2) ?? t.text;
+  };
+  return summaryKind(label.map(nearest).join(' '));
+}
+
+/** Letters to add, drop or change to turn one word into the other. */
+function steps(a: string, b: string): number {
+  let row = [...Array(b.length + 1).keys()];
+  for (let i = 1; i <= a.length; i++) row = row.reduce<number[]>((next, up, j) => [...next, j ? Math.min(up + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)) : i], []);
+  return row[b.length];
+}
+
 /** @param reread true after a reading was corrected: formulas chosen while it was wrong are chosen again. */
 export function link(written: DocumentModel, reread = false): DocumentModel {
   const model = settled(written);
@@ -116,7 +137,7 @@ export function link(written: DocumentModel, reread = false): DocumentModel {
       const amount = amounts.length ? amounts.reduce((a, b) => (page(table).direction === 'rtl' ? (b.x < a.x ? b : a) : b.x > a.x ? b : a)).t : null;
       const label = list.filter((c) => !amount || !tokensOf(c).includes(amount));
       const text = label.map((c) => textOf(tokensOf(c))).join(' ');
-      const kind = amount && (summaryKind(text) ?? hinted(amount));
+      const kind = amount && (meaning(label.flatMap(tokensOf)) ?? hinted(amount));
       if (amount && kind) { pairs.push({ kind, amount: amount.id, rate: rateIn(label.flatMap(tokensOf), kind), label: text, y: list[0].box.y }); used.add(amount.id); }
     };
     if (table.columns.length <= 2) { table.rows.forEach((r) => summary(r.id)); return false; }
@@ -162,7 +183,7 @@ export function link(written: DocumentModel, reread = false): DocumentModel {
     for (const r of body) {
       const get = (role: string): Token | null => (byRole.has(role) ? number(at(r.id, byRole.get(role)!)) : null);
       const label = (cells.get(r.id) ?? []).flatMap(tokensOf).filter((t) => !holdsNumber(t));
-      if (!get('line_qty') && !get('line_unit_price') && summaryKind(textOf(label))) { kinds.set(r.id, 'summary'); summary(r.id); continue; }
+      if (!get('line_qty') && !get('line_unit_price') && meaning(label)) { kinds.set(r.id, 'summary'); summary(r.id); continue; }
       const row: Record<string, Token | null> = {};
       for (const role of byRole.keys()) {
         const cell = at(r.id, byRole.get(role)!);
@@ -207,7 +228,7 @@ export function link(written: DocumentModel, reread = false): DocumentModel {
       const amounts = line.tokens.filter(written);
       const label = line.tokens.filter((t) => !amounts.includes(t));
       if (label.length > 9) continue;
-      const kind = summaryKind(textOf(label));
+      const kind = meaning(label);
       if (!kind) continue;
       let amount: Token | null = amounts.length === 1 ? amounts[0] : null;
       if (!amounts.length) {

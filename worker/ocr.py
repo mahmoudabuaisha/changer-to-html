@@ -1,4 +1,4 @@
-"""Two independent readings of one text segment: Tesseract and PaddleOCR (PP-OCRv5 Arabic).
+"""Independent readings of one text segment: Tesseract, PaddleOCR (PP-OCRv5 Arabic), and our own reader for ٠١٢٣ numbers.
 
 Both return text in logical order. Agreement between them is what makes a reading trustworthy.
 """
@@ -12,6 +12,8 @@ import numpy as np
 import pytesseract
 import yaml
 from bidi import get_display
+
+import numerals
 
 # Tesseract runs once per line, several at a time. Its own threads only get in each other's way.
 os.environ.setdefault('OMP_THREAD_LIMIT', '1')
@@ -104,6 +106,69 @@ def paddle(img):
     if ARABIC.search(text):
         text = get_display(text, base_dir='R')
     return clean(text), min(scores) if scores else 0.0
+
+
+def _colon(gray):
+    """Does the piece end, on its left, with two dots one above the other? The engines often lose this mark."""
+    n, _, c, _ = cv2.connectedComponentsWithStats((gray < 128).astype(np.uint8))
+    parts = sorted((c[i] for i in range(1, n) if c[i][4] > 8), key=lambda b: b[0])
+    if len(parts) < 3:
+        return False
+    a, b = sorted(parts[:2], key=lambda b: b[1])
+    size = max(a[2], a[3], b[2], b[3])
+    return bool(abs(a[0] - b[0]) < .5 * size and abs(a[4] - b[4]) < .4 * max(a[4], b[4]) and size < .3 * (gray.shape[0] - 28)
+                and size < b[1] - a[1] and min(p[0] for p in parts[2:]) > max(a[0] + a[2], b[0] + b[2]) - 2)
+
+
+def read(img, line_img):
+    """All engines on one line. Returns (readings, visual words, parts).
+
+    parts is None for most lines. A line with ٠١٢٣ digits is read in pieces: each such number alone, by the reader
+    made for them as well, and the text between them without them.
+    """
+    def general(a, b):
+        text, conf, boxes, visual = tesseract(a)
+        line = paddle(b)
+        alone = paddle_words(a, boxes) if len(boxes) > 1 and key(text) != key(line[0]) else line
+        return {'tesseract': (text, conf), 'paddle': line, 'paddle_words': alone}, visual
+
+    gray = img[:, :, 0]
+    found = numerals.find(gray)
+    if found and any(len(f[2]) == 1 for f in found) and len(numerals.words(gray)) > len(found):
+        # One round letter can pass for ٥, and "of" too. In a Latin line there are no such digits.
+        seen = tesseract(img)[0]
+        found = found if ARABIC.search(seen) or len(re.findall('[A-Za-z]', seen)) < 4 else []
+    if not found:
+        readings, visual = general(img, line_img)
+        return readings, visual, None
+
+    def cut(x0, x1):
+        a = img[:, x0:x1]
+        ys = np.where((a[:, :, 0] < 128).any(1))[0]
+        if not len(ys):
+            return None
+        a = a[ys[0]:ys[-1] + 1]
+        return [cv2.copyMakeBorder(a, y, y, x, x, cv2.BORDER_CONSTANT, value=(255, 255, 255)) for y, x in ((14, 14), (6, 11))]
+
+    parts, at = [], 0
+    for x0, x1, text, conf in [*found, (img.shape[1], None, None, None)]:
+        between = cut(at, max(at, x0 - 1)) if x0 - at > 4 else None
+        if between:
+            readings, visual = general(*between)
+            if _colon(between[0][:, :, 0]):
+                readings = {e: (r[0].rstrip(' :') + ':' if r[0] else '', r[1]) for e, r in readings.items()}
+            if any(r[0] for r in readings.values()):
+                parts.append((readings, visual))
+        if text is not None:
+            readings, _ = general(*cut(x0, x1))
+            parts.append(({**readings, 'numerals': (text, conf)}, [text]))
+            at = x1 + 1
+    # Such numbers stand in Arabic lines, where every piece follows the one on its right.
+    whole = {}
+    for e in ('tesseract', 'paddle', 'paddle_words', 'numerals'):
+        said = [p[0][e] for p in reversed(parts) if e in p[0]]
+        whole[e] = (' '.join(t for t, _ in said if t), min(c for _, c in said))
+    return whole, [w for p in parts for w in p[1]], [{e: r[0] for e, r in p[0].items()} for p in reversed(parts)]
 
 
 def key(text):

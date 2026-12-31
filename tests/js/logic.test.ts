@@ -138,6 +138,17 @@ describe('recalculation', () => {
     const m = build({ ...invoice, words: undefined, sums: ['Subtotal | 1,947.00', 'VAT 16% | 317.52?', 'Discount | 100.00', 'Total | 2,158.52'] });
     expect(check(edit(m, at(m, '317.52').id, '311.52').model)).toEqual([]);
   });
+  it('understands a total label that was misread by a letter or two, and keeps its text', () => {
+    const sums = (label: string): string[] => ['المجموع الفرعي | 1,947.00', `${label} | 47.00`, 'ضريبة 16% | 304.00', 'الإجمالي المستحق | 2,204.00'];
+    for (const label of ['الخحص?', 'الحصم?', 'الخحصم?']) {
+      const m = build({ ...invoice, sums: sums(label) });
+      expect(check(m), label).toEqual([]);
+      expect(String(texts(m))).toContain(label.slice(0, -1));
+    }
+    const far = check(build({ ...invoice, sums: sums('زنبرك?') }));
+    expect(far.every((f) => f.source === 'reading'), 'an unread row makes the sum uncertain').toBe(true);
+    expect(check(build({ ...invoice, sums: sums('زنبرك') })).some((f) => f.source === 'document')).toBe(true);
+  });
   it('linking twice changes nothing', () => {
     const m = build(invoice);
     expect(link(m)).toEqual(m);

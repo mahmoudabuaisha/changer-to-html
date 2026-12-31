@@ -386,6 +386,14 @@ final class DocumentBuilder
         foreach ($readings as $engine => $r) {
             $words = array_map(Words::key(...), $left[$engine]);
             $match = array_diff($want, $words) === [];
+            if (! $match && $kind === 'date' && isset($readings['numerals'])) {
+                // The general engines drop the slashes between ٠١٢٣ digits. All the digits in their order are still a second voice.
+                $digits = fn (string $w): string => preg_replace('/\D/u', '', $w) ?? $w;
+                $same = array_search($digits($want[0]), array_map($digits, $words), true);
+                if ($same !== false) {
+                    [$match, $words[$same]] = [true, $want[0]];
+                }
+            }
             foreach ($match ? $want : [] as $w) {
                 unset($left[$engine][$at = array_search($w, $words, true)], $words[$at]);
             }
@@ -399,7 +407,7 @@ final class DocumentBuilder
         }
         $printed = $seen['pdf_text'] ?? false;
         $votes = $printed ? ($source === 'vision' && ! $vision ? 1 : 2 + (int) $vision)
-            : (int) ($seen['tesseract'] ?? false) + (int) (($seen['paddle'] ?? false) || ($seen['paddle_words'] ?? false)) + (int) $vision;
+            : (int) ($seen['tesseract'] ?? false) + (int) (($seen['paddle'] ?? false) || ($seen['paddle_words'] ?? false)) + (int) ($seen['numerals'] ?? false) + (int) $vision;
         if (isset($read['was']) && array_diff($want, array_map(Words::key(...), Words::split($read['was']))) !== []) {
             $votes = min($votes, 1); // the self-check changed this word after the first reading
         }

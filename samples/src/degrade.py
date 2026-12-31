@@ -53,6 +53,9 @@ photo('contract-ar', OUT / 'photo-contract.jpg', [(380, 460), (2640, 520), (2700
 photo('brochure-ar', OUT / 'photo-brochure.jpg', [(460, 430), (2620, 380), (2740, 3600), (330, 3500)])
 faint('invoice-mixed', OUT / 'faint-mixed.jpg')
 faint('invoice-en', OUT / 'faint-en.jpg', -1.2)
+rng = np.random.default_rng(11)
+photo('digits-ar', OUT / 'photo-digits.jpg', [(440, 480), (2600, 420), (2720, 3600), (280, 3460)])
+faint('digits-ar', OUT / 'faint-digits.jpg', -.9)
 
 # Chromium stores joined Arabic letters in the wrong order. Copying gives wrong words, but they can be repaired.
 (OUT / 'raw-invoice-ar.pdf').rename(OUT / 'joined-letters-ar.pdf')
