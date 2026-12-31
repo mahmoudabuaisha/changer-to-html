@@ -83,7 +83,7 @@ class ProductivityTest extends TestCase
         $this->postJson("$url/versions/{$kept['id']}/restore", ['revision' => 8])->assertOk();
         $this->assertSame('Five', $this->firstWord($id));
         $this->get("$url/pages/1/clean")->assertOk();
-        $this->get("$url/pdf")->assertOk();
+        $this->get("$url/export?format=pdf")->assertOk();
 
         // A failure leaves the document as it was.
         rename($original = Document::find($id)->originalPath(), "$original.away");
@@ -121,7 +121,7 @@ class ProductivityTest extends TestCase
         $this->assertSame("doc_$new", $doc['id']);
         $this->assertNotSame($doc['convertedContentHash'], $doc['contentHash'], 'a signature on the original does not approve this one');
         $this->get("/api/documents/$new/pages/1/clean")->assertOk();
-        $this->get("/api/documents/$new/pdf")->assertOk();
+        $this->get("/api/documents/$new/export?format=pdf")->assertOk();
         $this->putJson("/api/documents/$new", $doc)->assertOk();
         $this->postJson("/api/documents/$new/reconvert", ['revision' => 2])->assertStatus(409)->assertJsonPath('message', 'made_from_template');
 

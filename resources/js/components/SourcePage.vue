@@ -33,7 +33,7 @@ const points = computed(() => {
   if (!quad) return null;
   return quad.map((p) => (props.view === 'raw' ? toRaw(p) : [p[0] * (size.value[0] / widthMm), p[1] * (size.value[1] / heightMm)]).join(',')).join(' ');
 });
-const src = computed(() => (props.view === 'raw' ? api.image(store.id, store.pageNumber(props.page), 'raw', props.page.source.originalImage) : store.cleanImage(props.page)));
+const src = computed(() => (props.view === 'raw' ? api.image(store.id, store.sheet(props.page), 'raw', props.page.source.originalImage) : store.cleanImage(props.page)));
 </script>
 
 <template>

@@ -32,7 +32,7 @@ final class Revisions
             if ($changes !== [] && ($last === null || $last->created_at->lt(now()->subMinutes(self::AUTO_MINUTES)))) {
                 $this->keep($doc, $last === null ? 'converted' : 'auto');
             }
-            $doc->update(['model' => self::encode($model), 'revision' => $model['revision']]);
+            $doc->update(['model' => self::encode($model), 'revision' => $model['revision'], 'page_count' => count($model['pages'])]);
             $this->log($doc, $changes);
 
             return ['revision' => $model['revision'], 'contentHash' => $model['contentHash'], 'changes' => count($changes)];

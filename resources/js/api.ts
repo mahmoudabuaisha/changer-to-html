@@ -6,6 +6,8 @@ export interface Summary { id: number; title: string; analyzer: 'local' | 'claud
 export interface Version { id: number; revision: number; reason: 'converted' | 'auto' | 'manual' | 'restore' | 'corners' | 'mode' | 'reconvert'; created_at: string }
 export interface TemplateSummary { id: number; title: string; next_number: string | null; updated_at: string }
 export type RemoteOperation = Exclude<Operation, { op: 'currency' }> | { op: 'currency'; to: string };
+export type ExportFormat = 'pdf' | 'png' | 'jpg' | 'html';
+export interface Settings { analyzer: 'local' | 'claude'; has_key: boolean; model: string; input_price: number; output_price: number; cost_micro_usd: number; documents: number; folder: string }
 export class ApiError extends Error {}
 
 /** The only module that talks to the server. Errors carry a machine code; the UI translates it. */
@@ -23,6 +25,12 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
+async function file(path: string): Promise<Blob> {
+  const res = await fetch(`/api${path}`, { headers: { Accept: 'application/json' } }).catch(() => { throw new ApiError('network'); });
+  if (!res.ok) throw new ApiError('helper_failed');
+  return res.blob();
+}
+
 const json = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
 
 export const api = {
@@ -33,11 +41,9 @@ export const api = {
   save: (id: number, model: DocumentModel) => call<{ revision: number }>(`/documents/${id}`, { method: 'PUT', body: JSON.stringify(model), headers: { 'Content-Type': 'application/json' } }),
   proofread: (id: number) => call<{ notes: LanguageNote[]; cost_micro_usd: number }>(`/documents/${id}/proofread`, { method: 'POST' }),
   retry: (id: number) => call<Summary>(`/documents/${id}/retry`, { method: 'POST' }),
-  async pdf(id: number): Promise<Blob> {
-    const res = await fetch(`/api/documents/${id}/pdf`).catch(() => { throw new ApiError('network'); });
-    if (!res.ok) throw new ApiError('helper_failed');
-    return res.blob();
-  },
+  settings: () => call<Settings>('/settings'),
+  exported: (id: number, format: ExportFormat, dpi?: number, page?: number) => file(`/documents/${id}/export?format=${format}${dpi ? `&dpi=${dpi}` : ''}${page ? `&page=${page}` : ''}`),
+  changeSummary: (id: number, locale: 'ar' | 'en') => file(`/documents/${id}/changes?locale=${locale}`),
   corners: (id: number, page: number, corners: Point[], revision: number) => call<Summary>(`/documents/${id}/pages/${page}/corners`, { method: 'POST', body: JSON.stringify({ corners, revision }), headers: { 'Content-Type': 'application/json' } }),
   mode: (id: number, page: number, mode: Page['renderMode'], revision: number) => call<Summary>(`/documents/${id}/pages/${page}/mode`, json({ mode, revision })),
   addPicture(id: number, page: number, file: File) { const body = new FormData(); body.append('file', file); return call<{ asset: string; width: number; height: number }>(`/documents/${id}/pages/${page}/pictures`, { method: 'POST', body }); },

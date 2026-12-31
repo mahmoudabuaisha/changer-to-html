@@ -4,7 +4,7 @@ import { api, ApiError, type Summary, type TemplateSummary } from '../api.ts';
 import { errorText, t, when } from '../i18n.ts';
 import LocaleSwitch from './LocaleSwitch.vue';
 
-const emit = defineEmits<{ open: [id: number]; fill: [id: number] }>();
+const emit = defineEmits<{ open: [id: number]; fill: [id: number]; settings: [] }>();
 const templates = ref<TemplateSummary[]>([]);
 const removing = ref<number | null>(null);
 const docs = ref<Summary[] | null>(null);
@@ -52,7 +52,8 @@ onUnmounted(() => { gone = true; clearTimeout(timer); removeEventListener('paste
 <template>
   <main class="mx-auto flex min-h-full max-w-3xl flex-col gap-8 px-6 py-10">
     <header class="flex items-center justify-between gap-4">
-      <h1 class="text-2xl font-bold">{{ t('app') }}</h1>
+      <h1 class="me-auto text-2xl font-bold">{{ t('app') }}</h1>
+      <button class="btn" data-test="settings" @click="emit('settings')">{{ t('settings') }}</button>
       <LocaleSwitch />
     </header>
 

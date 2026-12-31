@@ -9,6 +9,7 @@ import { agrees, evaluate, Sheet } from './formulas.ts';
 import { link } from './link.ts';
 import { amountText, compute, edit, recalculate, replaceLine, sayWords, wordsFor, written } from './recalc.ts';
 import { added, ids, insertRow, Refusal, removeRow, tableAt } from './rows.ts';
+import { continued, tail } from './pages.ts';
 import { plainWord } from './text.ts';
 import { latinDigits, SIGNS, writeDate, writeLike } from './values.ts';
 import { readWords, withoutNation, writeWords } from './words.ts';
@@ -20,11 +21,17 @@ export type Operation =
   | { op: 'number'; token: string; value: string }
   | { op: 'date'; token: string; iso: string }
   | { op: 'multiply'; tokens: string[]; factor: string }
-  | { op: 'replace'; find: string; to: string }
+  /** `only`: the first word of the one place to change. */
+  | { op: 'replace'; find: string; to: string; only?: string }
   | { op: 'discount'; percent: string } | { op: 'discount'; amount: string } | { op: 'remove_discount' }
   | { op: 'tax_rate'; percent: string }
   | { op: 'delete_row'; row: string }
-  | ({ op: 'add_row'; table: string } & Item)
+  /** Without `after` the row goes to the end of the list. */
+  | ({ op: 'add_row'; table: string; after?: string } & Item)
+  /** Writes in a cell or box that is empty. */
+  | { op: 'fill'; cell: string; text: string }
+  /** Makes room under an item by continuing on a new page. */
+  | { op: 'new_page'; under: string }
   | { op: 'items'; table: string; items: Item[] }
   /** Without a rate only the symbol changes. `per` says which side of the rate is one unit. */
   | { op: 'currency'; to: string; rate: string | null; per: 'new' | 'old' };
@@ -61,12 +68,14 @@ function one(model: DocumentModel, o: Operation): DocumentModel {
     case 'number': return amount(model, o.token, number(o.value, -1e12));
     case 'date': return date(model, o.token, o.iso);
     case 'multiply': return o.tokens.reduce((m, id) => { const v = decOf(new Sheet(known(m, id)).token(id)!.value); if (!v) throw new Refusal('bad_number'); return amount(m, id, round(mul(v, number(o.factor)), new Sheet(m).scale)); }, model);
-    case 'replace': return replace(model, o.find, o.to);
+    case 'replace': return replace(model, o.find, o.to, o.only);
     case 'discount': return 'percent' in o ? discount(model, percentOf(o.percent), null) : discount(model, null, number(o.amount));
     case 'remove_discount': return withoutDiscount(model);
     case 'tax_rate': return taxRate(model, percentOf(o.percent));
     case 'delete_row': return settle(renumber(deleteRow(model, o.row), model));
     case 'add_row': return settle(renumber(addRow(model, o.table, o), model));
+    case 'fill': return fill(model, o.cell, o.text);
+    case 'new_page': return continued(model, o.under);
     case 'items': return items(model, o.table, o.items);
     case 'currency': return currency(model, o.to, o.rate === null ? null : number(o.rate), o.per);
   }
@@ -77,7 +86,7 @@ function known(model: DocumentModel, token: string): DocumentModel {
 }
 const follow = (model: DocumentModel, from: string[]): DocumentModel => (model.recalculation === 'on' ? recalculate(model, from).model : model);
 /** After rows came or went, every total over a column is worked out again. */
-const settle = (model: DocumentModel): DocumentModel => follow(model, [...new Sheet(model).places.values()].filter((p) => p.token.role === 'line_total').map((p) => p.token.id));
+export const settle = (model: DocumentModel): DocumentModel => follow(model, [...new Sheet(model).places.values()].filter((p) => p.token.role === 'line_total').map((p) => p.token.id));
 const retext = (model: DocumentModel, id: string, text: string): DocumentModel => replaceLine(model, new Sheet(model), id, (l) => ({ ...l, tokens: l.tokens.map((t) => (t.id === id && t.text !== text ? written(t, text, model) : t)) }));
 
 /** A number in the style of the one it replaces. More decimals are written only when it needs them. */
@@ -129,6 +138,19 @@ function phrase(model: DocumentModel, tokens: string[], text: string): DocumentM
   return link(replaceLine(model, sheet, tokens[0], (l) => rewrite(l, from, from + tokens.length - 1, text, model, ids(model))));
 }
 
+/** Writes in a cell or text box that holds nothing, on the line its text would stand on. */
+function fill(model: DocumentModel, id: string, text: string): DocumentModel {
+  const at = model.pages.flatMap((p) => p.elements).find((e) => e.id === id);
+  if (!at || !isText(at) || at.body.lines.some((l) => l.tokens.length)) throw new Refusal('item_missing');
+  const next = ids(model);
+  const blank: Token = { id: next('tk'), kind: 'word', text: '', spaceAfter: false, direction: at.body.direction, language: 'none', value: null, role: null, templateField: null, evidence: { region: null, originalText: null, confidence: 1, readings: [], disagreement: false, alternatives: [], review: 'corrected' } };
+  const high = at.body.style.fontSizePt * (25.4 / 72);
+  const middle = at.body.verticalAlign === 'top' ? at.style.paddingMm[0] + high : at.body.verticalAlign === 'bottom' ? at.box.h - at.style.paddingMm[2] - high * 0.3 : at.box.h / 2 + high * 0.33;
+  const line = rewrite({ baselineMm: middle, widthMm: Math.max(1, at.box.w - at.style.paddingMm[1] - at.style.paddingMm[3]), tokens: [blank] }, 0, 0, text, model, next);
+  const filled = { ...at, body: { ...at.body, lines: [line] } } as TextElement | CellElement;
+  return link({ ...model, pages: model.pages.map((p) => (p.elements.includes(at) ? { ...p, elements: p.elements.map((e) => (e === at ? filled : e)) } : p)) });
+}
+
 /** Runs of items that read the same as `find`, whatever the spelling variant. */
 export function occurrences(model: DocumentModel, find: string): string[][] {
   const words = find.split(/\s+/).map(plainWord).filter(Boolean);
@@ -142,8 +164,8 @@ export function occurrences(model: DocumentModel, find: string): string[][] {
   }
   return out;
 }
-function replace(model: DocumentModel, find: string, to: string): DocumentModel {
-  const found = occurrences(model, find);
+function replace(model: DocumentModel, find: string, to: string, only?: string): DocumentModel {
+  const found = occurrences(model, find).filter((r) => !only || r[0] === only);
   if (!found.length) throw new Refusal('not_found');
   const next = parseDecimal(to);
   // From the end of each line, so that earlier positions stay right.
@@ -255,11 +277,11 @@ const lineNumber = (model: DocumentModel, table: string, row: string): Token | u
 const cellAt = (model: DocumentModel, row: string, column: string | undefined): CellElement | undefined => model.pages.flatMap((p) => p.elements).find((e): e is CellElement => e.type === 'cell' && e.rowId === row && e.columnId === column);
 
 /** Row numbers that ran without a gap still do afterwards. Others are left as they are. */
-function renumber(model: DocumentModel, before: DocumentModel): DocumentModel {
+export function renumber(model: DocumentModel, before: DocumentModel): DocumentModel {
   let next = model;
   for (const table of new Sheet(model).tables.values()) {
     const old = before.pages.flatMap((p) => p.elements).find((e) => e.id === table.id);
-    if (old?.type !== 'table' || old.rows.length === table.rows.length) continue;
+    if (old?.type !== 'table' || (old.rows.length === table.rows.length && old.rows.every((r, i) => r.id === table.rows[i].id))) continue;
     const numbers = (m: DocumentModel): (Token | null)[] => { const { rows } = layout(m, table.id); return rows.map((r) => lineNumber(m, table.id, r) ?? null); };
     const was = numbers(before).map((t) => decOf(t?.value ?? null));
     const first = was[0];
@@ -305,8 +327,9 @@ function fillRow(model: DocumentModel, tableId: string, row: string, item: Item)
   const f = next.formulas.find((x) => x.target === total.id);
   return f ? compute(next, f).model : next;
 }
-function addRow(model: DocumentModel, table: string, item: Item): DocumentModel {
-  const last = layout(model, table).rows.at(-1);
+function addRow(model: DocumentModel, id: string, item: Item & { after?: string }): DocumentModel {
+  const table = item.after ? id : tail(model, id);
+  const last = item.after ?? layout(model, table).rows.at(-1);
   if (!last) throw new Refusal('row_missing');
   const copy = insertRow(model, last, last);
   // The new row counts on from the last one, even where the original skipped or repeated a number.
@@ -419,7 +442,7 @@ function currency(model: DocumentModel, to: string, rate: Dec | null, per: 'new'
 /** What a set of operations changed, line by line, for the preview. */
 export interface Change { where: string | null; before: string | null; after: string | null; tokens: string[] }
 /** Cells of one row are read from the side the page starts on. */
-function inOrder(page: Page): (TextElement | CellElement)[] {
+export function inOrder(page: Page): (TextElement | CellElement)[] {
   const side = page.direction === 'rtl' ? -1 : 1;
   const list = page.elements.filter(isText);
   const rows = new Map<string, CellElement[]>();

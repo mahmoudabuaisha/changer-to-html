@@ -9,9 +9,11 @@ use App\Documents\ModelValidator;
 use App\Documents\PipelineException;
 use App\Documents\Proofreader;
 use App\Documents\Revisions;
+use App\Documents\Exporter;
 use App\Documents\Toolbox;
 use App\Http\Requests\CommandRequest;
 use App\Http\Requests\CornersRequest;
+use App\Http\Requests\ExportRequest;
 use App\Http\Requests\ImageRequest;
 use App\Http\Requests\ModeRequest;
 use App\Http\Requests\StoreDocumentRequest;
@@ -190,24 +192,26 @@ class DocumentController extends Controller
         return response()->file($file, ['Content-Type' => 'image/png', 'Cache-Control' => 'private, max-age=31536000, immutable']);
     }
 
-    public function pdf(Document $document, Toolbox $tools): BinaryFileResponse
+    public function export(ExportRequest $request, Document $document, Exporter $exporter): BinaryFileResponse
     {
         abort_unless($document->status === 'ready', 409, 'not_ready');
-        $model = json_decode($document->model, true);
-        $assets = [];
-        foreach (Assets::of($model['pages']) as $hash) {
-            $assets[$hash] = $document->assetFile(substr($hash, 7)) ?? abort(500, 'helper_failed');
-        }
-        $raw = $document->dir('export-'.bin2hex(random_bytes(4)).'.pdf');
-        $final = "$raw.final.pdf";
-        try {
-            $tools->node('export.mjs', ['document' => $model, 'assets' => (object) $assets, 'format' => 'pdf', 'out' => $raw]);
-            $tools->python('pdf_text.py', [$raw, $final, $document->title]);
-        } finally {
-            File::delete($raw);
-        }
+        $file = $exporter->export($document, $request->validated('format'), $request->integer('dpi', 300), $request->has('page') ? $request->integer('page') : null);
 
-        return response()->download($final, "{$document->title}.pdf")->deleteFileAfterSend();
+        return response()->download($file['path'], self::fileName($file['name']))->deleteFileAfterSend();
+    }
+
+    public function changes(Request $request, Document $document, Exporter $exporter): BinaryFileResponse
+    {
+        abort_unless($document->status === 'ready', 409, 'not_ready');
+        $file = $exporter->summary($document, $request->validate(['locale' => ['required', 'in:ar,en']])['locale']);
+
+        return response()->download($file['path'], self::fileName($file['name']))->deleteFileAfterSend();
+    }
+
+    /** The title comes from the name of an uploaded file, so it may hold what a file name cannot. */
+    private static function fileName(string $name): string
+    {
+        return trim(preg_replace('~[\\\\/%:*?"<>|\x00-\x1f]+~u', '-', $name) ?? 'document');
     }
 
     /** @return array<string, mixed> */

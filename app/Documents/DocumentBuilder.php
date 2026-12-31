@@ -38,7 +38,10 @@ final class DocumentBuilder
             // A verified text layer is exact, so it wins over any reading of the picture.
             $printed = array_column($s['readings'], 'text', 'engine')['pdf_text'] ?? null;
             $text = $printed ?? $read['text'] ?? '[؟]';
-            $dir = Words::hasArabic($text) || ! Words::hasLatin($text) ? $direction : 'ltr';
+            // On an Arabic page a Latin label can stand on the right of its value: "PS92 0000 :IBAN" says "IBAN: PS92 0000".
+            $label = $direction === 'rtl' && ! Words::hasArabic($text) && preg_match('/^([^:]*[^:\s])\s+:(\p{Latin}[\p{Latin} .]*)$/u', $text, $p) === 1;
+            $text = $label ? "{$p[2]}: {$p[1]}" : $text;
+            $dir = $label || Words::hasArabic($text) || ! Words::hasLatin($text) ? $direction : 'ltr';
             if ($direction === 'ltr' && Words::hasArabic($text) && ! Words::hasLatin($text)) {
                 $dir = 'rtl';
             }
@@ -135,7 +138,7 @@ final class DocumentBuilder
     {
         $text = '';
         $fonts = [];
-        foreach ($model['pages'] as $i => $page) {
+        foreach ($model['pages'] as $page) {
             $used = null;
             foreach ($page['elements'] as $e) {
                 foreach ($e['body']['lines'] ?? [] as $line) {
@@ -143,7 +146,7 @@ final class DocumentBuilder
                     $text .= implode(' ', array_column($line['tokens'], 'text')).' ';
                 }
             }
-            foreach ($used === null ? [] : ($infos[$i]['fonts'] ?: ['unknown']) as $original) {
+            foreach ($used === null ? [] : ($infos[$page['source']['pageIndex']]['fonts'] ?: ['unknown']) as $original) {
                 if (! str_starts_with(strtolower(str_replace([' ', '-'], '', $original)), strtolower(str_replace(' ', '', $used)))) {
                     $fonts["$original|$used"] = ['original' => $original, 'used' => $used];
                 }

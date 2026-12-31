@@ -107,7 +107,11 @@ function startTyping(id: string): void {
   el.addEventListener('blur', () => finish(true), { once: true });
   el.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); finish(e.key === 'Enter'); }
+    if (!['Enter', 'Escape', 'Tab'].includes(e.key)) return;
+    e.preventDefault();
+    finish(e.key !== 'Escape');
+    el.blur();
+    if (e.key === 'Tab') store.nextField(e.shiftKey ? -1 : 1);
   });
 }
 

@@ -97,7 +97,7 @@ class ConversionTest extends TestCase
         // A second window with the old revision is refused.
         $this->putJson("/api/documents/{$doc['id']}", $model)->assertStatus(409);
 
-        $pdf = $this->get("/api/documents/{$doc['id']}/pdf")->assertOk()->assertHeader('Content-Type', 'application/pdf')->baseResponse->getFile()->getPathname();
+        $pdf = $this->get("/api/documents/{$doc['id']}/export?format=pdf")->assertOk()->assertHeader('Content-Type', 'application/pdf')->baseResponse->getFile()->getPathname();
         $text = Process::run([config('documents.python'), '-c', 'import sys,pypdfium2;print(pypdfium2.PdfDocument(sys.argv[1])[0].get_textpage().get_text_range())', $pdf])->output();
         $this->assertStringContainsString('435.00', $text);
         $this->assertStringNotContainsString('445.00', $text);

@@ -1245,6 +1245,10 @@
             },
             "repeatHeader": {
               "type": "boolean"
+            },
+            "continues": {
+              "$ref": "#/$defs/id",
+              "description": "The table on an earlier page that this one goes on from. Only when the user continued a full page on a new one."
             }
           }
         },
@@ -1434,7 +1438,8 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "description": "The part of the stored picture that is shown, as fractions of it from 0 to 1. Null shows all of it."
             }
           }
         },
@@ -1702,7 +1707,8 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "description": "The part of the stored picture that is shown, as fractions of it from 0 to 1. Null shows all of it."
             }
           }
         },
@@ -1786,7 +1792,8 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "description": "The part of the stored picture that is shown, as fractions of it from 0 to 1. Null shows all of it."
             }
           }
         },
@@ -1893,7 +1900,8 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "description": "The part of the stored picture that is shown, as fractions of it from 0 to 1. Null shows all of it."
             }
           }
         }

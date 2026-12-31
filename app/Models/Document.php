@@ -30,7 +30,9 @@ class Document extends Model
     {
         if ($in + $out > 0) {
             $c = config('documents.claude');
-            $this->increment('input_tokens', $in, ['output_tokens' => $this->output_tokens + $out, 'cost_micro_usd' => $this->cost_micro_usd + (int) round($in * $c['input_price'] + $out * $c['output_price'])]);
+            // Pages are read side by side, so the database does the adding.
+            static::whereKey($this->id)->incrementEach(['input_tokens' => $in, 'output_tokens' => $out, 'cost_micro_usd' => (int) round($in * $c['input_price'] + $out * $c['output_price'])]);
+            $this->refresh();
         }
     }
 

@@ -39,6 +39,7 @@ function example(s: string): void { text.value = s; void proposal.ask(s); }
 
     <div v-if="proposal.error" role="alert" class="mt-2 text-sm" data-test="command-error" :data-code="proposal.error">
       <p class="text-bad">{{ errorText(proposal.error) }} <bdi>{{ proposal.message }}</bdi></p>
+      <button v-if="proposal.onNewPage" type="button" class="btn btn-small mt-1" data-test="new-page" @click="proposal.propose(proposal.onNewPage)">{{ t('newPage') }}</button>
       <p v-if="proposal.error === 'needs_key'" class="mt-1 flex flex-wrap items-center gap-2 text-muted">
         {{ t('tryThese') }} <button v-for="s in examples" :key="s" type="button" class="btn btn-small" @click="example(s)">{{ s }}</button>
       </p>

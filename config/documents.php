@@ -14,5 +14,7 @@ return [
     ],
     'python' => env('PYTHON_BIN', base_path('worker/.venv/bin/python')),
     'node' => env('NODE_BIN', 'node'),
+    // Pages of one document that are worked on at the same time.
+    'parallel' => max(1, (int) env('DOCUMENTS_PARALLEL', 3)),
     'max_upload_kb' => 40 * 1024,
 ];

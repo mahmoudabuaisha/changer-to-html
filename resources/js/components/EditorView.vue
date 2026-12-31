@@ -11,10 +11,13 @@ import CommandBar from './CommandBar.vue';
 import CheckReport from './CheckReport.vue';
 import CornersDialog from './CornersDialog.vue';
 import FindingsPanel from './FindingsPanel.vue';
+import ExportDialog from './ExportDialog.vue';
+import FindBar from './FindBar.vue';
 import Inspector from './Inspector.vue';
 import ModeDialog from './ModeDialog.vue';
 import LocaleSwitch from './LocaleSwitch.vue';
 import PageCanvas from './PageCanvas.vue';
+import ShortcutsDialog from './ShortcutsDialog.vue';
 import SourcePage from './SourcePage.vue';
 import TemplateDialog from './TemplateDialog.vue';
 import VersionsDialog from './VersionsDialog.vue';
@@ -28,8 +31,7 @@ const zoom = ref(0.7);
 const overlay = ref(false);
 const blend = ref(50);
 const hovered = ref<string | null>(null);
-const exporting = ref(false);
-const warning = ref<HTMLDialogElement>();
+const finding = ref(false);
 const sourcePane = ref<HTMLElement>();
 const editPane = ref<HTMLElement>();
 const canvas = ref<InstanceType<typeof PageCanvas>[]>([]);
@@ -40,7 +42,7 @@ const pages = computed(() => (loaded.value ? store.model?.pages ?? [] : []));
 const shownPages = computed(() => (loaded.value ? proposal.shown?.pages ?? [] : []));
 const analyzer = ref<Summary['analyzer']>('local');
 const fromTemplate = ref(false);
-const dialog = ref<'versions' | 'template' | 'reread' | 'mode' | null>(null);
+const dialog = ref<'versions' | 'template' | 'reread' | 'mode' | 'export' | 'keys' | null>(null);
 const menu = ref<HTMLDetailsElement>();
 const inView = ref(1);
 const page = computed(() => pages.value[inView.value - 1] ?? pages.value[0] ?? null);
@@ -87,7 +89,7 @@ async function open(): Promise<void> {
   fromTemplate.value = doc.from_template;
 }
 
-function choose(what: 'versions' | 'template' | 'reread' | 'mode'): void {
+function choose(what: NonNullable<typeof dialog.value>): void {
   if (menu.value) menu.value.open = false;
   proposal.clear();
   dialog.value = what;
@@ -102,7 +104,7 @@ async function onSaved(work: () => Promise<void>): Promise<void> {
   } catch (e) { error.value = e instanceof ApiError ? e.message : 'unexpected'; }
 }
 const restore = (version: number): Promise<void> => onSaved(async () => { await api.restore(props.docId, version, store.revision); await open(); });
-const setMode = (mode: Page['renderMode']): Promise<void> => onSaved(async () => { if (page.value) { await api.mode(props.docId, store.pageNumber(page.value), mode, store.revision); await reconverted(); } });
+const setMode = (mode: Page['renderMode']): Promise<void> => onSaved(async () => { if (page.value) { await api.mode(props.docId, store.sheet(page.value), mode, store.revision); await reconverted(); } });
 const reread = (): Promise<void> => onSaved(async () => { await api.reconvert(props.docId, store.revision); await reconverted(); });
 
 /** One page is being converted again. The editor is covered until the new page is ready. */
@@ -124,29 +126,18 @@ async function reconverted(): Promise<void> {
   } catch (e) { error.value = e instanceof ApiError ? e.message : 'unexpected'; } finally { working.value = null; }
 }
 
-async function exportPdf(force = false): Promise<void> {
-  if (!force && (store.doubts.length || store.overflows.length || store.findings.length || leftOut.value.signature || leftOut.value.qr)) return void warning.value?.showModal();
-  exporting.value = true;
-  error.value = null;
-  try {
-    await store.save();
-    if (store.saveState !== 'saved') return;
-    const url = URL.createObjectURL(await api.pdf(props.docId));
-    const a = Object.assign(document.createElement('a'), { href: url, download: `${store.model?.title ?? 'document'}.pdf` });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  } catch (e) { error.value = e instanceof ApiError ? e.message : 'unexpected'; } finally { exporting.value = false; }
-}
-
 function key(e: KeyboardEvent): void {
   if (dialog.value || !loaded.value) return;
   const typing = (e.target as HTMLElement).matches('input, textarea, [contenteditable]:not([contenteditable=false])');
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     if (k === 's') { e.preventDefault(); void store.save(); }
-    else if (k === 'p') { e.preventDefault(); void exportPdf(); }
+    else if (k === 'p') { e.preventDefault(); choose('export'); }
+    else if (k === 'f') { e.preventDefault(); proposal.clear(); finding.value = true; }
     else if (!typing && k === 'z') { e.preventDefault(); proposal.clear(); if (e.shiftKey) store.redo(); else store.undo(); }
     else if (!typing && k === 'y') { e.preventDefault(); proposal.clear(); store.redo(); }
+  } else if (!typing && e.key === '?') { choose('keys');
+  } else if (e.key === 'Tab' && !typing && !proposal.preview && store.target && document.activeElement === document.body) { if (store.nextField(e.shiftKey ? -1 : 1)) e.preventDefault();
   } else if (!typing && proposal.preview && e.key === 'Escape') { proposal.clear();
   } else if (!typing && store.selected && e.key === 'Enter' && !(e.target as HTMLElement).closest('button')) {
     e.preventDefault();
@@ -198,16 +189,19 @@ onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEven
         <div class="absolute end-0 z-10 mt-1 flex w-56 flex-col rounded-md border border-line bg-panel py-1 shadow-sm">
           <button class="px-4 py-2 text-start hover:bg-act-soft" data-test="menu-versions" @click="choose('versions')">{{ t('versions') }}</button>
           <button class="px-4 py-2 text-start hover:bg-act-soft" data-test="menu-template" @click="choose('template')">{{ t('templateSave') }}</button>
+          <button class="px-4 py-2 text-start hover:bg-act-soft" data-test="menu-find" @click="menu!.open = false; proposal.clear(); finding = true">{{ t('findTitle') }}</button>
+          <button class="px-4 py-2 text-start hover:bg-act-soft" data-test="menu-keys" @click="choose('keys')">{{ t('shortcuts') }}</button>
           <button v-if="!fromTemplate" class="px-4 py-2 text-start hover:bg-act-soft" data-test="menu-mode" @click="choose('mode')">{{ t('modeTitle') }}</button>
           <button v-if="!fromTemplate" class="px-4 py-2 text-start hover:bg-act-soft" data-test="menu-reread" @click="choose('reread')">{{ t('reread') }}</button>
         </div>
       </details>
       <LocaleSwitch />
-      <button class="btn btn-main" :disabled="exporting || !page" data-test="pdf" @click="exportPdf()">{{ t(exporting ? 'exporting' : 'pdf') }}</button>
+      <button class="btn btn-main" :disabled="!page" data-test="pdf" @click="choose('export')">{{ t('export') }}</button>
     </header>
-    <p v-if="error ?? store.error" role="alert" class="bg-bad-soft px-4 py-2 text-bad">{{ errorText(error ?? store.error) }}</p>
+    <p v-if="error ?? store.error" role="alert" class="flex items-center gap-3 bg-bad-soft px-4 py-2 text-bad">{{ errorText(error ?? store.error) }}<button v-if="store.stuck" class="btn btn-small" data-test="stuck-page" @click="store.continueOnNewPage()">{{ t('newPage') }}</button></p>
 
     <CommandBar v-if="page" @restore="restore" />
+    <FindBar v-if="page && finding" @close="finding = false" />
 
     <div v-if="page" class="flex min-h-0 flex-1">
       <div class="flex min-w-0 flex-1 gap-px">
@@ -234,10 +228,12 @@ onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEven
       <Inspector><FindingsPanel :analyzer="analyzer" /><CheckReport v-if="checked" :page="checked" :number="store.pageNumber(checked)" @area="area = $event" /></Inspector>
     </div>
 
-    <CornersDialog v-if="adjusting" :page="adjusting" :number="store.pageNumber(adjusting)" @close="adjusting = null" @started="reconverted" />
+    <CornersDialog v-if="adjusting" :page="adjusting" :number="store.sheet(adjusting)" @close="adjusting = null" @started="reconverted" />
     <VersionsDialog v-if="dialog === 'versions'" @close="dialog = null" />
     <TemplateDialog v-if="dialog === 'template'" :selected="store.selected" @close="dialog = null" @saved="emit('template', $event)" />
     <ModeDialog v-if="dialog === 'mode' && page" :page="page" @close="dialog = null" @choose="setMode" />
+    <ExportDialog v-if="dialog === 'export' && page" :placeholders="placeholders" :left-out="leftOut" :page="pages.indexOf(page) + 1" @close="dialog = null" />
+    <ShortcutsDialog v-if="dialog === 'keys'" @close="dialog = null" />
     <div v-if="dialog === 'reread'" class="fixed inset-0 z-10 flex items-center justify-center bg-text/40" @keydown.escape="dialog = null">
       <div class="w-96 rounded-lg bg-panel p-6" role="dialog" aria-modal="true" aria-labelledby="reread-title">
         <h2 id="reread-title" class="mb-2 text-lg font-bold">{{ t('reread') }}</h2>
@@ -251,19 +247,5 @@ onUnmounted(() => { gone = true; removeEventListener('keydown', key); removeEven
     <div v-if="working" class="fixed inset-0 z-10 flex items-center justify-center bg-desk/85" role="status" data-test="working">
       <p class="flex items-center gap-3 rounded-lg bg-panel px-6 py-4 shadow-sm"><span class="size-4 animate-spin rounded-full border-2 border-act border-t-transparent motion-reduce:animate-none" />{{ errorText(working) }}</p>
     </div>
-
-    <dialog ref="warning" class="m-auto w-96 rounded-lg bg-panel p-6 text-text backdrop:bg-text/40">
-      <h2 class="mb-3 text-lg font-bold">{{ t('warnTitle') }}</h2>
-      <p v-if="store.findings.length">{{ t('warnFindings') }} {{ store.findings.length }}</p>
-      <p v-if="placeholders">{{ t('warnPlaceholders') }} {{ placeholders }}</p>
-      <p v-if="store.doubts.length">{{ t('warnDoubt') }} {{ store.doubts.length }}</p>
-      <p v-if="store.overflows.length">{{ t('warnOverflow') }} {{ store.overflows.length }}</p>
-      <p v-if="leftOut.signature" class="mt-2" data-test="warn-signature">{{ t('signatureOut') }}</p>
-      <p v-if="leftOut.qr" class="mt-2">{{ t('qrOld') }}</p>
-      <div class="mt-5 flex justify-end gap-2">
-        <button class="btn" @click="warning?.close()">{{ t('cancel') }}</button>
-        <button class="btn btn-main" data-test="export-anyway" @click="warning?.close(); exportPdf(true)">{{ t('exportAnyway') }}</button>
-      </div>
-    </dialog>
   </div>
 </template>

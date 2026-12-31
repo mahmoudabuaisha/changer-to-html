@@ -147,10 +147,13 @@ export function check(model: DocumentModel): Finding[] {
       const items = table.rows.filter((r) => r.kind === 'item').map((r) => {
         const cells = [...sheet.places.values()].filter((p) => p.element.type === 'cell' && p.element.rowId === r.id);
         const no = cells.find((p) => p.token.role === 'line_no')?.token ?? null;
-        return { no, shown: table.columns.map((c) => cells.filter((p) => p.element.type === 'cell' && p.element.columnId === c.id && p.token !== no).map((p) => p.token.text).join(' ')).filter(Boolean).join(' · '), first: cells.find((p) => p.token !== no)?.token ?? null, rest: table.columns.map((c) => cells.filter((p) => p.element.type === 'cell' && p.element.columnId === c.id && p.token !== no).map((p) => plainWord(p.token.text)).join(' ')).join('|') };
+        // A line the user has just added, with no price yet, repeats nothing.
+        const total = cells.find((p) => p.token.role === 'line_total')?.token;
+        const waiting = decOf(total?.value ?? null)?.n === 0n && cells.every((p) => p.token.evidence.originalText === null);
+        return { no, waiting, shown: table.columns.map((c) => cells.filter((p) => p.element.type === 'cell' && p.element.columnId === c.id && p.token !== no).map((p) => p.token.text).join(' ')).filter(Boolean).join(' · '), first: cells.find((p) => p.token !== no)?.token ?? null, rest: table.columns.map((c) => cells.filter((p) => p.element.type === 'cell' && p.element.columnId === c.id && p.token !== no).map((p) => plainWord(p.token.text)).join(' ')).join('|') };
       });
       items.forEach((it, i) => {
-        const same = it.first && it.rest.replaceAll('|', '') ? items.slice(0, i).find((o) => o.rest === it.rest) : undefined;
+        const same = it.first && !it.waiting && it.rest.replaceAll('|', '') ? items.slice(0, i).find((o) => o.rest === it.rest) : undefined;
         if (it.first && same?.first) report('row_repeated', [it.first.id, same.first.id], { written: it.shown, why: '' });
         const [a, b] = [decOf(items[i - 1]?.no?.value ?? null), decOf(it.no?.value ?? null)];
         if (!a || !b || !it.no || a.s || b.s) return;

@@ -1,4 +1,4 @@
-// stdin: {document, assets:{hash:path}, format:'pdf'|'png'|'html', out, dpi?}
+// stdin: {document, assets:{hash:path}, format:'pdf'|'png'|'html', out, dpi?}. png is the first page only, for the self-check.
 import fs from 'node:fs';
 import { launch } from './browser.mjs';
 import { embeddedFontCss } from './fonts.mjs';
@@ -13,6 +13,8 @@ const browser = await launch();
 try {
   const ctx = await browser.newContext({ javaScriptEnabled: true, offline: true, deviceScaleFactor: dpi / 96, viewport: { width: 1200, height: 1600 } });
   const page = await ctx.newPage();
+  // As on paper: without the grey surround a browser window shows.
+  await page.emulateMedia({ media: 'print' });
   await page.setContent(html);
   await page.evaluate(async () => { await document.fonts.ready; await Promise.all([...document.images].map((i) => i.decode())); });
   if (format === 'pdf') await page.pdf({ path: out, preferCSSPageSize: true, printBackground: true, tagged: true, displayHeaderFooter: false });

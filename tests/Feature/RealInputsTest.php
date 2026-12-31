@@ -93,7 +93,7 @@ class RealInputsTest extends TestCase
         $this->assertContains('Digital thermometer', $this->lines($pages[1]));
         $this->assertNoSilentErrors($pages[1], 'invoice-en');
 
-        $pdf = $this->get("/api/documents/{$doc['id']}/pdf")->assertOk()->baseResponse->getFile()->getPathname();
+        $pdf = $this->get("/api/documents/{$doc['id']}/export?format=pdf")->assertOk()->baseResponse->getFile()->getPathname();
         $this->assertStringContainsString('3', Process::run([config('documents.python'), '-c', 'import sys,pypdfium2;print(len(pypdfium2.PdfDocument(sys.argv[1])))', $pdf])->output());
     }
 

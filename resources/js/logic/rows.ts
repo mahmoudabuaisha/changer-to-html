@@ -5,7 +5,11 @@
 import type { CellElement, DocumentModel, Element, Page, TableElement, Token } from '../render/types.ts';
 
 /** Why an operation could not be done. The code is translated in the UI. */
-export class Refusal extends Error {}
+export class Refusal extends Error {
+  /** For a full page: the item that needs room under it. */
+  readonly under: string | null;
+  constructor(code: string, under: string | null = null) { super(code); this.under = under; }
+}
 
 const KEEP_MM = [8, 4, 2];
 /** When rows go, what stood this close below follows them up. */
@@ -17,9 +21,10 @@ type Row = TableElement['rows'][number];
 export function ids(model: DocumentModel): (prefix: string) => string {
   let top = 0;
   const see = (id: string): void => { top = Math.max(top, Number(/_n(\d+)$/.exec(id)?.[1] ?? 0)); };
+  model.pages.forEach((p) => see(p.id));
   for (const p of model.pages) for (const e of p.elements) {
     see(e.id);
-    if (e.type === 'table') e.rows.forEach((r) => see(r.id));
+    if (e.type === 'table') { e.rows.forEach((r) => see(r.id)); e.columns.forEach((c) => see(c.id)); }
     if (e.type === 'text' || e.type === 'cell') for (const l of e.body.lines) l.tokens.forEach((t) => see(t.id));
   }
   return (prefix) => `${prefix}_n${++top}`;
@@ -40,20 +45,27 @@ export const move = <T extends Element>(e: T, dy: number, dx = 0): T => {
   return e.type === 'line' ? { ...e, box, from: [e.from[0] + dx, e.from[1] + dy], to: [e.to[0] + dx, e.to[1] + dy] } : { ...e, box };
 };
 
-/** How far each element below an item moves. Things on one line move together. */
+/** What stands below an item, from the top down. Things on one line are one band. */
+export function bands(page: Page, item: Pick<Element, 'id' | 'box'>): { top: number; bottom: number; ids: string[] }[] {
+  const end = item.box.y + item.box.h;
+  const out: { top: number; bottom: number; ids: string[] }[] = [];
+  for (const e of page.elements.filter((x) => x.type !== 'cell' && x.id !== item.id && x.box.y >= end - 0.5).sort((a, b) => a.box.y - b.box.y)) {
+    const last = out.at(-1);
+    if (last && e.box.y < last.bottom - 0.2) { last.bottom = Math.max(last.bottom, e.box.y + e.box.h); last.ids.push(e.id); } else out.push({ top: e.box.y, bottom: e.box.y + e.box.h, ids: [e.id] });
+  }
+  return out;
+}
+
+/** How far each element below an item moves. */
 function below(page: Page, table: Pick<Element, 'id' | 'box'>, dy: number): Map<string, number> {
   const end = table.box.y + table.box.h;
-  const bands: { top: number; bottom: number; ids: string[] }[] = [];
-  for (const e of page.elements.filter((x) => x.type !== 'cell' && x.id !== table.id && x.box.y >= end - 0.5).sort((a, b) => a.box.y - b.box.y)) {
-    const last = bands.at(-1);
-    if (last && e.box.y < last.bottom - 0.2) { last.bottom = Math.max(last.bottom, e.box.y + e.box.h); last.ids.push(e.id); } else bands.push({ top: e.box.y, bottom: e.box.y + e.box.h, ids: [e.id] });
-  }
+  const list = bands(page, table);
   for (const keep of KEEP_MM) {
     const out = new Map<string, number>();
     let edge = end;
     let shift = dy;
     let bottom = end + dy;
-    for (const b of bands) {
+    for (const b of list) {
       const spare = Math.max(0, b.top - edge - keep);
       shift = dy > 0 ? Math.max(0, shift - spare) : b.top - edge > FOLLOW_MM ? 0 : shift;
       if (!shift) break;
@@ -63,7 +75,7 @@ function below(page: Page, table: Pick<Element, 'id' | 'box'>, dy: number): Map<
     }
     if (dy < 0 || bottom <= page.heightMm - EDGE_MM) return out;
   }
-  throw new Refusal('page_full');
+  throw new Refusal('page_full', table.id);
 }
 
 function resize(page: Page, table: TableElement, at: number, dy: number, rows: Row[], cells: { gone?: string; added?: CellElement[]; after?: string | null }): Page {

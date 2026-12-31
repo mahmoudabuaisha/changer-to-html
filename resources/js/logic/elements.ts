@@ -1,5 +1,5 @@
 /** Changing whole items: moving, resizing, styling, copying and removing them. Models are replaced, never mutated. */
-import type { CellElement, DocumentModel, Element, Page, ShapeElement, TextElement, TextStyle } from '../render/types.ts';
+import type { Box, CellElement, DocumentModel, Element, Page, ShapeElement, TextElement, TextStyle } from '../render/types.ts';
 import { added, grown, ids, move } from './rows.ts';
 
 export interface Look { fontFamily?: string; fontSizePt?: number; fontWeight?: number; color?: string; align?: 'start' | 'center' | 'end' }
@@ -92,7 +92,18 @@ export const replaceImage = (model: DocumentModel, id: string, asset: string, wi
   if (!('asset' in e) || e.locked) return [e];
   const k = Math.min(e.box.w / width, e.box.h / height);
   const [w, h] = [width * k, height * k];
-  return [{ ...e, asset, box: { x: e.box.x + (e.box.w - w) / 2, y: e.box.y + (e.box.h - h) / 2, w, h } }];
+  return [{ ...e, asset, crop: null, box: { x: e.box.x + (e.box.w - w) / 2, y: e.box.y + (e.box.h - h) / 2, w, h } }];
+});
+
+/** Shows only a part of a picture. The part stays where it is on the page, at the size it has. `part` is in fractions of the whole picture. */
+export const crop = (model: DocumentModel, id: string, part: Box | null): DocumentModel => change(model, id, (e) => {
+  if (!('asset' in e) || e.locked) return [e];
+  const was = e.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+  const now = part ?? { x: 0, y: 0, w: 1, h: 1 };
+  if (now.w <= 0 || now.h <= 0) return [e];
+  const [w, h] = [e.box.w / was.w, e.box.h / was.h];
+  const box = { x: e.box.x + (now.x - was.x) * w, y: e.box.y + (now.y - was.y) * h, w: now.w * w, h: now.h * h };
+  return [{ ...e, crop: now.w > 0.999 && now.h > 0.999 ? null : now, box }];
 });
 
 /** Gives text that does not fit a second line. This is the user's choice, so what is below moves down if it must. */
@@ -128,7 +139,7 @@ export function widen(model: DocumentModel, id: string, width: number): Document
 /** Whether the second model says something else than the first: other words, another tick or another picture. Place and looks do not count. */
 export function saysOther(before: DocumentModel, after: DocumentModel): boolean {
   const said = (m: DocumentModel): Map<string, string> => new Map(m.pages.flatMap((p) => p.elements.flatMap((e): [string, string][] => (
-    isText(e) ? e.body.lines.flatMap((l) => l.tokens.map((t): [string, string] => [t.id, t.text])) : isTick(e) ? [[e.id, String(e.checked)]] : e.type === 'image' ? [[e.id, e.asset]] : []))));
+    isText(e) ? e.body.lines.flatMap((l) => l.tokens.map((t): [string, string] => [t.id, t.text])) : isTick(e) ? [[e.id, String(e.checked)]] : e.type === 'image' ? [[e.id, e.asset + JSON.stringify(e.crop)]] : []))));
   const [a, b] = [said(before), said(after)];
   return a.size !== b.size || [...a].some(([id, text]) => b.get(id) !== text);
 }

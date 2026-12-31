@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { api, ApiError, type Version } from '../api.ts';
-import { errorText, t, when } from '../i18n.ts';
+import { errorText, locale, t, when } from '../i18n.ts';
 import { useEditor } from '../stores/editor.ts';
 import { useProposal } from '../stores/proposal.ts';
 
@@ -23,6 +23,12 @@ async function saved(): Promise<void> {
   if (editor.saveState !== 'saved') throw new ApiError(editor.error ?? 'unexpected');
 }
 const keep = (): Promise<void> => doing(async () => { await saved(); list.value = await api.keepVersion(editor.id); });
+const summary = (): Promise<void> => doing(async () => {
+  await saved();
+  const url = URL.createObjectURL(await api.changeSummary(editor.id, locale.value));
+  Object.assign(document.createElement('a'), { href: url, download: `${editor.model?.title ?? 'document'} - ${t('changeSummary')}.pdf` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+});
 const show = (v: Version): Promise<void> => doing(async () => { proposal.showVersion(v.id, await api.version(editor.id, v.id)); emit('close'); });
 onMounted(() => { dialog.value?.showModal(); void doing(async () => { await saved(); list.value = await api.versions(editor.id); }); });
 </script>
@@ -35,6 +41,7 @@ onMounted(() => { dialog.value?.showModal(); void doing(async () => { await save
       <button class="btn" @click="dialog?.close()">{{ t('close') }}</button>
     </div>
     <p class="mb-3 text-sm text-muted">{{ t('versionsHint') }}</p>
+    <button class="btn mb-3" :disabled="busy" data-test="change-summary" @click="summary">{{ t('changeSummary') }} (PDF)</button>
     <p v-if="error" role="alert" class="mb-2 text-sm text-bad">{{ errorText(error) }}</p>
     <p v-if="list && !list.length" class="text-muted">{{ t('versionsNone') }}</p>
     <ul v-else class="max-h-[60vh] divide-y divide-line overflow-y-auto">

@@ -19,9 +19,9 @@ export const isFamily = (v: string): v is Family => Object.hasOwn(FAMILIES, v);
 /** Only known names reach CSS; anything else falls back to the default. */
 export const fontStack = (family: string): string => `'${isFamily(family) ? family : 'Cairo'}','Cairo','Amiri',sans-serif`;
 
-export function fontFaceCss(url: (pkg: string, subset: Subset, weight: number) => string): string {
+export function fontFaceCss(url: (pkg: string, subset: Subset, weight: number) => string, only: readonly string[] = Object.keys(FAMILIES)): string {
   const out: string[] = [];
-  for (const [family, pkg] of Object.entries(FAMILIES)) {
+  for (const [family, pkg] of Object.entries(FAMILIES).filter(([f]) => only.includes(f))) {
     for (const weight of WEIGHTS) {
       for (const [subset, range] of Object.entries(SUBSETS) as [Subset, string][]) {
         out.push(`@font-face{font-family:'${family}';font-weight:${weight};font-display:block;unicode-range:${range};src:url(${url(pkg, subset, weight)}) format('woff2')}`);

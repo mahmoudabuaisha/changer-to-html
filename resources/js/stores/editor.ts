@@ -4,16 +4,22 @@ import { api, ApiError } from '../api.ts';
 import { relayout } from '../render/relayout.ts';
 import { naturalWidth } from '../render/measure.ts';
 import * as items from '../logic/elements.ts';
+import * as grid from '../logic/grid.ts';
+import { changes, inOrder, type Operation, renumber, run } from '../logic/operations.ts';
 import { Refusal } from '../logic/rows.ts';
+import { t } from '../i18n.ts';
 import { check, type Finding } from '../logic/findings.ts';
 import { link } from '../logic/link.ts';
 import { compute, doubted, edit, recalculate, setOverride, wordsAround } from '../logic/recalc.ts';
 import { Sheet } from '../logic/formulas.ts';
-import type { CellElement, DocumentModel, Element, Formula, Page, TextElement, Token } from '../render/types.ts';
+import { decOf } from '../logic/decimal.ts';
+import type { Box, CellElement, DocumentModel, Element, Formula, Page, TextElement, Token } from '../render/types.ts';
 
 export interface Found { token: Token; element: TextElement | CellElement; page: Page }
 type SaveState = 'saved' | 'unsaved' | 'saving' | 'saveFailed';
 const HISTORY = 200;
+/** A change to the whole document, with the word or item to choose afterwards. */
+type Work = (m: DocumentModel) => { model: DocumentModel; select?: string | null };
 
 /** Models are replaced, never mutated, so undo is keeping the previous one. */
 export const useEditor = defineStore('editor', () => {
@@ -29,6 +35,8 @@ export const useEditor = defineStore('editor', () => {
   const flashed = ref<string[]>([]);
   const corrected = ref<string | null>(null);
   const reviewing = ref(false);
+  /** A change that found no room on its page, kept so it can be tried again with a new page. */
+  const stuck = shallowRef<{ work: Work; under: string } | null>(null);
   let nudged: { id: string; at: number } | null = null;
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -47,7 +55,9 @@ export const useEditor = defineStore('editor', () => {
   const pageCount = computed(() => model.value?.pages.length ?? 0);
   /** Page numbers count from 1. The page of the selected item, otherwise the one in view. */
   const pageNumber = (p: Page): number => (model.value?.pages.indexOf(p) ?? -1) + 1;
-  const cleanImage = (p: Page): string => api.image(id.value, pageNumber(p), 'clean', p.source.cleanImage);
+  /** The page of the original file. A page continued on a new one still belongs to the page it came from. */
+  const sheet = (p: Page): number => p.source.pageIndex + 1;
+  const cleanImage = (p: Page): string => api.image(id.value, sheet(p), 'clean', p.source.cleanImage);
   const current = computed(() => (selected.value ? index.value.get(selected.value) ?? null : null));
   const target = computed<{ page: Page; element: Element } | null>(() => current.value ?? (model.value ? items.find(model.value, picked.value) : null));
   const doubts = computed(() => [...index.value.values()].filter((f) => f.token.evidence.review === 'doubtful' || f.token.evidence.review === 'unreadable')
@@ -77,6 +87,7 @@ export const useEditor = defineStore('editor', () => {
   }
   function replace(next: DocumentModel): void {
     nudged = null;
+    stuck.value = null;
     model.value = next;
     corrected.value = null;
     saveState.value = 'unsaved';
@@ -96,6 +107,9 @@ export const useEditor = defineStore('editor', () => {
   function adopt(next: DocumentModel, touched: string[], reading = false): void {
     const other = !reading && !next.contentChanged && model.value !== null && items.saysOther(model.value, next);
     commit(other ? { ...next, contentChanged: true } : next);
+    light(touched);
+  }
+  function light(touched: string[]): void {
     clearTimeout(flashTimer);
     flashed.value = touched;
     if (touched.length) flashTimer = setTimeout(() => { flashed.value = []; }, 2500);
@@ -152,8 +166,75 @@ export const useEditor = defineStore('editor', () => {
   function onItem(to: (m: DocumentModel, id: string) => DocumentModel): void {
     const id = target.value?.element.id;
     if (!model.value || !id) return;
+    act((m) => ({ model: to(m, id) }));
+  }
+  function act(work: Work): void {
+    if (!model.value) return;
     error.value = null;
-    try { apply(to(model.value, id)); } catch (e) { error.value = e instanceof Refusal ? e.message : 'unexpected'; }
+    stuck.value = null;
+    try {
+      const { model: next, select } = work(model.value);
+      const before = model.value;
+      apply(next);
+      if (model.value === before) return;
+      const told = changes(before, model.value).flatMap((c) => c.tokens).filter((x) => x !== select);
+      if (told.length) light(told);
+      if (select) { if (index.value.has(select)) { picked.value = null; selected.value = select; } else pick(select); }
+      else if (picked.value && !items.find(model.value, picked.value)) pick(null);
+      else if (selected.value && !index.value.has(selected.value)) selected.value = null;
+    } catch (e) {
+      error.value = e instanceof Refusal ? e.message : 'unexpected';
+      if (e instanceof Refusal && e.message === 'page_full' && e.under) stuck.value = { work, under: e.under };
+    }
+  }
+  /** Tries the change that found no room again, after what follows went to a new page. */
+  function continueOnNewPage(): void {
+    const s = stuck.value;
+    if (s) act((m) => s.work(run(m, [{ op: 'new_page', under: s.under }])));
+  }
+  const does = (...ops: Operation[]): void => act((m) => ({ model: run(m, ops) }));
+
+  /** A new line under this one: an item with a price of zero where the columns are known, an empty row elsewhere. */
+  function addRow(table: string, row: string): void {
+    act((m) => {
+      const at = grid.tableOf(m, table).table;
+      if (at.rows.find((r) => r.id === row)?.kind === 'item') {
+        try {
+          const next = run(m, [{ op: 'add_row', table, after: row, description: t('newItem'), qty: '1', price: '0' }]);
+          const now = grid.tableOf(next, table).table;
+          const [id, column] = [now.rows[now.rows.findIndex((r) => r.id === row) + 1].id, now.columns.find((c) => c.role === 'line_description')?.id];
+          const cell = next.pages.flatMap((p) => p.elements).find((e): e is CellElement => e.type === 'cell' && e.rowId === id && e.columnId === column);
+          return { model: next, select: cell?.body.lines[0]?.tokens[0]?.id ?? null };
+        } catch (e) { if (!(e instanceof Refusal) || e.message !== 'columns_unknown') throw e; }
+      }
+      const { model: next, cell } = grid.insertBlankRow(m, row);
+      return { model: next, select: cell };
+    });
+  }
+  const deleteRow = (row: string): void => does({ op: 'delete_row', row });
+  const moveRow = (row: string, by: 1 | -1): void => act((m) => ({ model: renumber(grid.moveRow(m, row, by), m) }));
+  const addColumn = (table: string, after: string): void => act((m) => { const { model: next, cell } = grid.insertColumn(m, table, after); return { model: next, select: cell }; });
+  const deleteColumn = (table: string, column: string): void => act((m) => ({ model: grid.removeColumn(m, table, column) }));
+  const moveColumn = (table: string, column: string, by: 1 | -1): void => act((m) => ({ model: grid.moveColumn(m, table, column, by) }));
+  const fill = (cell: string, text: string): void => act((m) => {
+    const next = run(m, [{ op: 'fill', cell, text }]);
+    const e = items.find(next, cell)?.element;
+    return { model: next, select: e && items.isText(e) ? e.body.lines[0].tokens[0].id : null };
+  });
+  const crop = (part: Box | null): void => onItem((m, id) => items.crop(m, id, part));
+
+  /** The next place to fill in, in reading order: the value beside a label, an amount, or an empty cell. */
+  function nextField(by: 1 | -1): boolean {
+    const now = target.value?.element.id;
+    const list = (model.value?.pages ?? []).flatMap((p) => inOrder(p));
+    const at = list.findIndex((e) => e.id === now);
+    const e = list[at + by];
+    if (at < 0 || !e) return false;
+    const tokens = e.body.lines.flatMap((l) => l.tokens);
+    const colon = tokens.findIndex((k) => /[:：]$/.test(k.text));
+    const token = tokens[colon + 1] && colon >= 0 ? tokens[colon + 1] : tokens.find((k) => k.value?.type === 'date' || decOf(k.value)) ?? tokens[0];
+    if (token) { picked.value = null; selected.value = token.id; } else pick(e.id);
+    return true;
   }
   const pick = (id: string | null): void => { selected.value = null; picked.value = id; };
   const restyle = (look: items.Look): void => onItem((m, id) => items.restyle(m, id, look));
@@ -199,7 +280,7 @@ export const useEditor = defineStore('editor', () => {
     if (!at || !('asset' in at.element)) return;
     error.value = null;
     try {
-      const { asset, width, height } = await api.addPicture(id.value, pageNumber(at.page), file);
+      const { asset, width, height } = await api.addPicture(id.value, sheet(at.page), file);
       const next = model.value && items.replaceImage(model.value, at.element.id, asset, width, height);
       if (next) apply(next);
     } catch (e) { error.value = e instanceof ApiError ? e.message : 'unexpected'; }
@@ -264,5 +345,5 @@ export const useEditor = defineStore('editor', () => {
     if ((saveState.value as SaveState) === 'unsaved') await save();
   }
 
-  return { id, model, selected, saveState, error, revision, index, current, doubts, overflows, pageCount, pageNumber, cleanImage, past, future, findings, formula, overridden, flashed, corrected, reviewing, picked, target, pick, restyle, resize, moveBy, nudge, lock, toggleTick, remove, duplicate, wrap, widen, replacePicture, load, adopt, setText, accept, chooseDate, fix, useComputed, ignore, showIgnored, setRecalculation, updateTotals, proofread, answer, undo, redo, nextDoubt, save };
+  return { id, model, selected, saveState, error, revision, index, current, doubts, overflows, pageCount, pageNumber, cleanImage, past, future, findings, formula, overridden, flashed, corrected, reviewing, picked, target, stuck, continueOnNewPage, sheet, does, addRow, deleteRow, moveRow, addColumn, deleteColumn, moveColumn, fill, crop, nextField, pick, restyle, resize, moveBy, nudge, lock, toggleTick, remove, duplicate, wrap, widen, replacePicture, load, adopt, setText, accept, chooseDate, fix, useComputed, ignore, showIgnored, setRecalculation, updateTotals, proofread, answer, undo, redo, nextDoubt, save };
 });

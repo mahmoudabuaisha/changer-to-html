@@ -15,6 +15,7 @@ use App\Models\Document;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
 use Throwable;
 
 /** Each step leaves its result on disk, so a retry continues from the page and step that failed. */
@@ -63,6 +64,7 @@ class ConvertDocument implements ShouldQueue
         $infos = File::json($doc->dir('pages.json'));
         $doc->update(['page_count' => count($infos)]);
 
+        $this->together($doc, count($infos), 'read', 'reading.json');
         $read = [];
         foreach ($infos as $i => $info) {
             $read[$i] = $pipeline->read($doc, $doc->pageDir($i + 1), $i + 1, $info, fn (string $s) => $doc->update(['step' => $s, 'page' => $i + 1]));
@@ -74,6 +76,7 @@ class ConvertDocument implements ShouldQueue
         // One currency for the whole document: later pages often show amounts without a symbol.
         $currency = ValueParser::currency(implode(' ', $texts), array_values(array_filter(array_column(array_map(fn ($a): array => $a->toArray(), $read), 'currency')))[0] ?? null);
 
+        $this->together($doc, count($infos), 'build', 'built.json', $currency);
         $pages = [];
         foreach ($infos as $i => $info) {
             $pages[] = $pipeline->build($doc, $doc->pageDir($i + 1), $i + 1, $info, $read[$i], $currency, 'p'.($i + 1).'x', fn (string $s) => $doc->update(['step' => $s, 'page' => $i + 1]));
@@ -98,9 +101,14 @@ class ConvertDocument implements ShouldQueue
         if ($analysis->lines === []) {
             throw new PipelineException('no_text_found');
         }
-        $model['pages'][$n - 1] = $pipeline->build($doc, $dir, $n, $infos[$n - 1], $analysis, $model['currency'], "p{$n}r{$doc->revision}x", $step);
+        // A page the user continued on another sheet is two pages of the document and one of the file.
+        $mine = array_keys(array_filter($model['pages'], fn (array $p): bool => $p['source']['pageIndex'] === $n - 1));
+        array_splice($model['pages'], $mine[0] ?? count($model['pages']), 1, [$pipeline->build($doc, $dir, $n, $infos[$n - 1], $analysis, $model['currency'], "p{$n}r{$doc->revision}x", $step)]);
+        foreach (array_reverse(array_slice($mine, 1)) as $rest) {
+            array_splice($model['pages'], $rest, 1);
+        }
         $model['revision'] = $doc->revision + 1;
-        if (count($model['pages']) === 1) {
+        if (count($infos) === 1) {
             unset($model['contentChanged']); // the edits went with the page
         }
         $edited = $model['contentHash'] === $model['convertedContentHash'] ? null : $model['convertedContentHash'];
@@ -130,7 +138,7 @@ class ConvertDocument implements ShouldQueue
             throw new PipelineException('invalid_model');
         }
         $before && $before();
-        $doc->update(['model' => $json, 'revision' => $model['revision'], 'status' => 'ready', 'step' => null, 'page' => 0]);
+        $doc->update(['model' => $json, 'revision' => $model['revision'], 'page_count' => count($model['pages']), 'status' => 'ready', 'step' => null, 'page' => 0]);
     }
 
     /** A document that was finished before stays as it was when reading it again fails. */
@@ -143,6 +151,36 @@ class ConvertDocument implements ShouldQueue
             app(Revisions::class)->unarchive($doc);
         }
         $doc->update(['status' => $doc->model === null ? 'failed' : 'ready', 'error' => $code]);
+    }
+
+    /**
+     * Pages do not depend on each other, so several are worked on at once. Every step leaves its result in a
+     * file, and the caller goes on from those files.
+     *
+     * @param  array<string, mixed>|null  $currency
+     */
+    private function together(Document $doc, int $pages, string $step, string $file, ?array $currency = null): void
+    {
+        $most = min((int) config('documents.parallel'), $pages);
+        $left = array_values(array_filter(range(1, $pages), fn (int $n): bool => ! is_file($doc->pageDir($n)."/$file")));
+        if ($most < 2 || count($left) < 2) {
+            return;
+        }
+        $running = [];
+        $done = $pages - count($left);
+        $doc->update(['step' => $step, 'page' => max(1, $done)]);
+        while ($left !== [] || $running !== []) {
+            while ($left !== [] && count($running) < $most) {
+                $running[] = Process::path(base_path())->timeout($this->timeout)->start([PHP_BINARY, 'artisan', 'documents:page', (string) $doc->id, (string) array_shift($left), $step, (string) json_encode($currency)]);
+            }
+            usleep(100_000);
+            $still = array_filter($running, fn ($p): bool => $p->running());
+            if (count($still) < count($running)) {
+                $done += count($running) - count($still);
+                $doc->update(['page' => $done]);
+                $running = array_values($still);
+            }
+        }
     }
 
     public function failed(): void

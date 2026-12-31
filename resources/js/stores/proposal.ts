@@ -24,12 +24,14 @@ export const useProposal = defineStore('proposal', () => {
   const error = ref<string | null>(null);
   const message = ref('');
   const thinking = ref(false);
+  /** The same change with room made for it on a new page. */
+  const onNewPage = shallowRef<Operation[] | null>(null);
   let turn = 0;
 
   const shown = computed(() => preview.value?.model ?? editor.model);
   const marked = computed(() => new Set(preview.value?.changes.flatMap((c) => c.tokens) ?? []));
 
-  function clear(): void { turn++; preview.value = null; asking.value = null; error.value = null; message.value = ''; thinking.value = false; }
+  function clear(): void { turn++; preview.value = null; asking.value = null; error.value = null; message.value = ''; onNewPage.value = null; thinking.value = false; }
   function refuse(e: unknown): void { error.value = e instanceof Refusal || e instanceof ApiError ? e.message : 'unexpected'; }
 
   function propose(ops: Operation[]): void {
@@ -42,7 +44,10 @@ export const useProposal = defineStore('proposal', () => {
       if (!list.length) throw new Refusal('nothing_changed');
       editor.selected = null;
       preview.value = { model: next, changes: list, version: null };
-    } catch (e) { refuse(e); }
+    } catch (e) {
+      refuse(e);
+      if (e instanceof Refusal && e.message === 'page_full' && e.under && !ops.some((o) => o.op === 'items')) onNewPage.value = [{ op: 'new_page', under: e.under }, ...ops];
+    }
   }
 
   async function ask(text: string): Promise<void> {
@@ -86,5 +91,5 @@ export const useProposal = defineStore('proposal', () => {
     editor.adopt(p.model, p.changes.flatMap((c) => c.tokens));
   }
 
-  return { preview, asking, error, message, thinking, shown, marked, clear, propose, ask, showVersion, accept };
+  return { preview, onNewPage, asking, error, message, thinking, shown, marked, clear, propose, ask, showVersion, accept };
 });

@@ -4,7 +4,16 @@
 
 أداة محلية لمستخدم واحد. تعطيها صورة فاتورة أو ملف PDF، فتبني منها نسخة HTML نظيفة بالشكل نفسه. تنقر أي كلمة أو مبلغ لتعدّله، ثم تصدّر PDF بنص عربي قابل للنسخ.
 
-**الحالة: المرحلة 5 من 6.** تعمل الآن مع PDF وصور الهاتف المائلة والمسح الباهت (PNG وJPG وWebP وHEIC)، وحتى 50 صفحة في الملف. وتفحص الحسابات والتواريخ والترقيم وتعرض ما تجده دون أن تغيّر شيئًا، ثم تحدّث المجاميع والمبلغ بالكلمات عندما تعدّل رقمًا. وتنفّذ أوامر مكتوبة مثل «أضف خصم 10%» بعد أن تعرض عليك ما سيتغير، وتحفظ أي مستند قالبًا، وترجعك إلى أي نسخة سابقة. وتقرأ العقود والنماذج والرسائل والبروشورات، وتفصل التوقيعات والأختام والشعارات ورموز QR كعناصر مستقلة. راجع [الخطة](docs/PLAN.md) و[القرارات](docs/DECISIONS.md).
+## ماذا تفعل
+
+- **تقرأ** PDF وصور الهاتف المائلة والمسح الباهت (PNG وJPG وWebP وHEIC)، حتى 50 صفحة في الملف: فواتير وعقود ونماذج ورسائل وبروشورات.
+- **تفحص** الحسابات والتواريخ والترقيم والمبلغ بالكلمات، وتعرض ما تجده دون أن تغيّر شيئًا.
+- **تعدّل** أي كلمة أو مبلغ فتتحدث المجاميع، ولا يتحرك ما لم تعدّله. وتضيف أسطر الجدول وأعمدته وتنقلها، وتقص الصور وتستبدلها، وتبحث وتستبدل.
+- **تنفّذ أوامر مكتوبة** مثل «أضف خصم 10%» بعد أن تعرض ما سيتغير.
+- **تحفظ** القوالب والنسخ السابقة وملخصًا لكل ما تغيّر.
+- **تصدّر** PDF، وصور PNG وJPG بدقة 150 أو 300 أو 600، وملف HTML يعمل بلا إنترنت، وتطبع مباشرة.
+
+راجع [الخطة](docs/PLAN.md) و[القرارات](docs/DECISIONS.md) و[النتائج المقيسة](docs/RESULTS.md).
 
 ## التشغيل
 
@@ -38,6 +47,20 @@ ANTHROPIC_API_KEY=
 
 عندها تُرسل صور الصفحات إلى Claude API، وتحتفظ Anthropic بها 30 يومًا. المفتاح لا يصل إلى المتصفح ولا يُكتب في السجلات.
 
+صفحة «الإعدادات» تبيّن هل المفتاح موجود، وما يُرسل، وأين تُحفظ المستندات، والتكلفة التقديرية.
+
+## لوحة المفاتيح
+
+| المفتاح | الوظيفة |
+|---|---|
+| `Tab` و`Shift+Tab` | الحقل التالي أو السابق |
+| `Enter` و`Esc` | تعديل المحدد في مكانه، أو إلغاء التحديد |
+| الأسهم، ومع `Shift` | تحريك المحدد نصف ملم، أو 5 ملم |
+| `Delete` | حذف العنصر المحدد كاملًا |
+| `Ctrl+Z` و`Ctrl+Y` | تراجع، وإعادة |
+| `Ctrl+S` و`Ctrl+F` و`Ctrl+P` | حفظ، وبحث واستبدال، وتصدير وطباعة |
+| `?` | هذه القائمة داخل المحرر |
+
 ## البنية
 
 | المكان | الوظيفة |
@@ -56,9 +79,36 @@ ANTHROPIC_API_KEY=
 
 A local, single-user tool. Give it a photo or PDF of an invoice and it builds a clean HTML version that looks the same. Click any word or amount to change it, then export a PDF whose Arabic text copies correctly.
 
-**Status: milestone 5 of 6.** It handles PDFs, skewed phone photos and faint scans (PNG, JPG, WebP, HEIC), up to 50 pages per file. It checks the sums, dates and numbering and reports what it finds without changing anything. When you edit a number, the totals and the amount in words follow. Commands such as “Add a discount of 10%” are previewed before they are applied, any document can be saved as a template, and earlier versions can be restored. Contracts, forms, letters and brochures work too, with signatures, stamps, logos and QR codes kept as separate items.
+## What it does
 
-Run `./install` once and again after every update, then `./start`, and open `http://127.0.0.1:8000`. On Windows use WSL2. Without a Claude key, documents are read locally with OCR and nothing is sent anywhere. With `ANTHROPIC_API_KEY` set in `.env`, page images go to the Claude API, where Anthropic keeps them for 30 days.
+- **Reads** PDFs, skewed phone photos and faint scans (PNG, JPG, WebP, HEIC), up to 50 pages per file: invoices, contracts, forms, letters and brochures.
+- **Checks** sums, dates, numbering and the amount in words, and reports what it finds without changing anything.
+- **Edits** any word or amount. Totals follow, and what you did not edit does not move. Rows and columns can be added, moved and removed, pictures cropped and replaced, and text found and replaced.
+- **Follows commands** such as “Add a discount of 10%”, previewed before they are applied.
+- **Keeps** templates, earlier versions and a one-page summary of changes.
+- **Exports** PDF, PNG and JPG at 150, 300 or 600 DPI, and an HTML file that works offline, and prints directly.
+
+See the [plan](docs/PLAN.md), the [decisions](docs/DECISIONS.md) and the [measured results](docs/RESULTS.md) (in Arabic).
+
+## Running it
+
+You need PHP 8.3, Composer, Node 22.18 or later, Python 3, and Tesseract with Arabic. The install command names anything that is missing.
+
+Run `./install` once and again after every update, then `./start`, and open `http://127.0.0.1:8000`. On Windows use WSL2. Without a Claude key, documents are read locally with OCR and nothing is sent anywhere. With `ANTHROPIC_API_KEY` set in `.env`, page images go to the Claude API, where Anthropic keeps them for 30 days. The Settings page shows whether a key is present, what is sent, where documents are kept and the estimated cost.
+
+## Structure
+
+| Place | What it does |
+|---|---|
+| `app/Documents` | Reads, merges the sources and builds the document model |
+| `app/Jobs/ConvertDocument.php` | The conversion steps. Each one is kept, so a retry goes on from where it stopped |
+| `worker` | Python: opening files, straightening photos, PDF text, tables, signatures and stamps, OCR, comparison with the original |
+| `resources/js/render` | Turns the model into HTML, for the editor and for every export |
+| `resources/js/logic` | Sums, checks, amounts in words, commands, tables and templates. Whole numbers only |
+| `tools` | Font matching, and export through Chromium |
+| `docs/schema` | The schema of the document model |
+
+Keyboard shortcuts: press `?` in the editor.
 
 ## Tests
 

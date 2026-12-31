@@ -5,9 +5,9 @@
  * Every string from the document is escaped, colours are checked, and fonts come from a fixed list.
  */
 import { fontStack } from './fonts.ts';
-import type { BoxStyle, CellElement, DocumentModel, Element, Line, Page, ShapeElement, Stroke, TextBody, TextElement, Token } from './types.ts';
+import type { BoxStyle, CellElement, DocumentModel, Element, ImageElement, Line, Page, ShapeElement, Stroke, TextBody, TextElement, Token } from './types.ts';
 
-const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const n = (v: number): string => String(Math.round(Number(v) * 10000) / 10000);
 const color = (c: string | null): string => (c && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c) ? c : 'transparent');
 const STROKES = new Set(['solid', 'dashed', 'dotted', 'double']);
@@ -20,7 +20,9 @@ export const PAGE_CSS = `
 .pg .el{position:absolute}
 .pg .ln{position:absolute;top:0;line-height:0;white-space:pre;font-kerning:normal}
 .pg .ln i{display:inline-block;width:0}
-.pg img{display:block;width:100%;height:100%}`;
+.pg img{display:block;width:100%;height:100%}
+.pg .el>.cr{position:absolute;inset:0;overflow:hidden}
+.pg .el>.cr>img{position:absolute;max-width:none}`;
 
 /**
  * Runs whose direction differs from the line are isolated as a whole, so a phone number or an
@@ -89,6 +91,14 @@ function tickBox(e: ShapeElement): string {
   return `<div class="el" data-e="${esc(e.id)}" style="${esc(place(e))}"><svg width="100%" height="100%" viewBox="0 0 ${n(bw)} ${n(bh)}"><rect x="${n(w / 2)}" y="${n(w / 2)}" width="${n(bw - w)}" height="${n(bh - w)}" fill="none" stroke="${color(e.stroke?.color ?? null)}" stroke-width="${n(w)}"/>${tick}</svg></div>`;
 }
 
+/** The part of a stored picture that is shown. The crop is in fractions of the whole picture. */
+function picture(e: ImageElement, asset: AssetUrl): string {
+  const c = e.crop;
+  const src = esc(asset(e.asset));
+  if (!c) return `<img alt="" src="${src}">`;
+  return `<div class="cr"><img alt="" src="${src}" style="left:${n(-c.x / c.w * 100)}%;top:${n(-c.y / c.h * 100)}%;width:${n(100 / c.w)}%;height:${n(100 / c.h)}%"></div>`;
+}
+
 /** Borders are centred on the grid lines, so neighbouring cells draw the same stroke in the same place. */
 function borders(e: Element, s: BoxStyle): string {
   const { x, y, w, h } = e.box;
@@ -121,7 +131,7 @@ export function pageHtml(page: Page, asset: AssetUrl, signed = true): string {
     } else if (e.type === 'shape' && e.checked !== undefined) {
       strokes.push(tickBox(e));
     } else if (e.type === 'image' || e.type === 'signature' || e.type === 'stamp' || e.type === 'qr') {
-      fills.push(`<div class="el" data-e="${esc(e.id)}" style="${esc(place(e))}"><img alt="" src="${esc(asset(e.asset))}"></div>`);
+      fills.push(`<div class="el" data-e="${esc(e.id)}" style="${esc(place(e))}">${picture(e, asset)}</div>`);
     }
   }
   return `<section class="pg" data-page="${esc(page.id)}" style="width:${n(page.widthMm)}mm;height:${n(page.heightMm)}mm;background:${color(page.background.color)}">${art}${fills.join('')}${strokes.join('')}${texts.join('')}</section>`;
@@ -133,6 +143,7 @@ export function standaloneHtml(doc: DocumentModel, asset: AssetUrl, fontCss: str
   const sizes = new Map<string, string>();
   for (const p of doc.pages) sizes.set(`${n(p.widthMm)}mm ${n(p.heightMm)}mm`, [sizes.get(`${n(p.widthMm)}mm ${n(p.heightMm)}mm`), `[data-page="${esc(p.id)}"]`].filter(Boolean).join(','));
   const named = [...sizes].map(([size, pages], i) => `@page s${i}{size:${size};margin:0}${pages}{page:s${i}}`).join('');
-  return `<!doctype html><html lang="${doc.language === 'en' ? 'en' : 'ar'}" dir="${doc.direction === 'rtl' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>${fontCss}
-${named}html,body{margin:0;padding:0}.pg{break-after:page}.pg:last-child{break-after:auto}${PAGE_CSS}</style></head><body>${doc.pages.map((p) => pageHtml(p, asset, !doc.contentChanged)).join('')}</body></html>`;
+  return `<!doctype html><html lang="${doc.language === 'en' ? 'en' : 'ar'}" dir="${doc.direction === 'rtl' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"><title>${esc(doc.title)}</title><style>${fontCss}
+${named}html,body{margin:0;padding:0}.pg{break-after:page}.pg:last-child{break-after:auto}${PAGE_CSS}
+@media screen{body{background:#dfe3e6;padding:6mm 0}.pg{margin:0 auto 6mm}}</style></head><body>${doc.pages.map((p) => pageHtml(p, asset, !doc.contentChanged)).join('')}</body></html>`;
 }

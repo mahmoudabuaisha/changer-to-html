@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { api } from '../api.ts';
 import { t } from '../i18n.ts';
 import { isText, isTick } from '../logic/elements.ts';
+import { canMoveRow } from '../logic/grid.ts';
 import { FAMILIES } from '../render/fonts.ts';
 import { useEditor } from '../stores/editor.ts';
+import CropDialog from './CropDialog.vue';
 
 /** What can be done with the chosen item as a whole. Only the tools that fit its kind are shown. */
 const store = useEditor();
@@ -14,6 +17,19 @@ const picture = computed(() => element.value.type === 'image');
 const size = computed(() => Math.round((body.value?.style.fontSizePt ?? 0) * 10) / 10);
 const aligns = [['start', 'alignStart'], ['center', 'alignCenter'], ['end', 'alignEnd']] as const;
 const value = (e: Event): string => (e.target as HTMLInputElement | HTMLSelectElement).value;
+
+const cropping = ref(false);
+/** Where a table cell stands, for the buttons that change its row or column. */
+const place = computed(() => {
+  const { element: e, page } = store.target!;
+  if (e.type !== 'cell') return null;
+  const table = page.elements.find((x) => x.id === e.tableId);
+  if (table?.type !== 'table') return null;
+  return { table, row: e.rowId, column: e.columnId, at: table.columns.findIndex((c) => c.id === e.columnId) };
+});
+const empty = computed(() => (body.value && !body.value.lines.some((l) => l.tokens.length) ? element.value.id : null));
+const text = ref('');
+watch(empty, () => { text.value = ''; });
 
 function setSize(e: Event): void {
   const v = Number(value(e));
@@ -35,6 +51,11 @@ function replace(e: Event): void {
       <button v-if="element.type === 'cell'" class="btn btn-small" data-test="whole-table" @click="store.pick(element.tableId)">{{ t('itemWhole') }}</button>
       <button v-else class="btn btn-small" :aria-pressed="element.locked" data-test="lock" @click="store.lock(!element.locked)">{{ t(element.locked ? 'itemUnlock' : 'itemLock') }}</button>
     </div>
+    <form v-if="empty" class="flex flex-col gap-2" @submit.prevent="text.trim() && store.fill(empty, text)">
+      <label class="text-muted" for="empty-text">{{ t('emptyCell') }}</label>
+      <input id="empty-text" v-model="text" dir="auto" class="rounded-md border border-line bg-white px-3 py-2 text-lg" autocomplete="off" data-test="empty-text" @keydown.stop>
+      <button class="btn btn-main justify-center" :disabled="!text.trim()" data-test="empty-apply">{{ t('apply') }}</button>
+    </form>
     <fieldset class="flex flex-col gap-3" :disabled="element.locked">
       <template v-if="body">
         <label class="flex items-center justify-between gap-2">{{ t('itemFont') }}
@@ -53,11 +74,29 @@ function replace(e: Event): void {
       </template>
       <label v-if="isTick(element)" class="flex items-center gap-2"><input type="checkbox" class="accent-act" :checked="element.checked" data-test="tick" @change="store.toggleTick()">{{ t('itemTicked') }}</label>
       <label v-if="picture" class="btn cursor-pointer justify-center focus-within:border-act">{{ t('itemReplace') }}<input type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif" class="sr-only" data-test="replace" :disabled="element.locked" @change="replace"></label>
+      <button v-if="'asset' in element" class="btn justify-center" type="button" data-test="crop" @click="cropping = true">{{ t('crop') }}</button>
+      <template v-if="place">
+        <div class="flex flex-wrap items-center gap-1" role="group" :aria-label="t('tableRow')">
+          <span class="me-auto">{{ t('tableRow') }}</span>
+          <button class="btn btn-small" type="button" data-test="row-add" @click="store.addRow(place.table.id, place.row)">{{ t('insertAfter') }}</button>
+          <button class="btn btn-small" type="button" :disabled="!canMoveRow(place.table, place.row, -1)" :aria-label="t('moveUp')" :title="t('moveUp')" data-test="row-up" @click="store.moveRow(place.row, -1)">↑</button>
+          <button class="btn btn-small" type="button" :disabled="!canMoveRow(place.table, place.row, 1)" :aria-label="t('moveDown')" :title="t('moveDown')" data-test="row-down" @click="store.moveRow(place.row, 1)">↓</button>
+          <button class="btn btn-small text-bad" type="button" data-test="row-delete" @click="store.deleteRow(place.row)">{{ t('itemDelete') }}</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1" role="group" :aria-label="t('tableColumn')">
+          <span class="me-auto">{{ t('tableColumn') }}</span>
+          <button class="btn btn-small" type="button" data-test="column-add" @click="store.addColumn(place.table.id, place.column)">{{ t('insertAfter') }}</button>
+          <button class="btn btn-small" type="button" :disabled="place.at === (place.table.direction === 'rtl' ? 0 : place.table.columns.length - 1)" :aria-label="t('moveRight')" :title="t('moveRight')" data-test="column-right" @click="store.moveColumn(place.table.id, place.column, place.table.direction === 'rtl' ? -1 : 1)">→</button>
+          <button class="btn btn-small" type="button" :disabled="place.at === (place.table.direction === 'rtl' ? place.table.columns.length - 1 : 0)" :aria-label="t('moveLeft')" :title="t('moveLeft')" data-test="column-left" @click="store.moveColumn(place.table.id, place.column, place.table.direction === 'rtl' ? 1 : -1)">←</button>
+          <button class="btn btn-small text-bad" type="button" data-test="column-delete" @click="store.deleteColumn(place.table.id, place.column)">{{ t('itemDelete') }}</button>
+        </div>
+      </template>
       <div v-if="element.type !== 'cell'" class="flex gap-2">
         <button v-if="element.type !== 'table'" class="btn flex-1 justify-center" type="button" data-test="duplicate" @click="store.duplicate()">{{ t('itemCopy') }}</button>
         <button class="btn flex-1 justify-center text-bad" type="button" data-test="delete" @click="store.remove()">{{ t('itemDelete') }}</button>
       </div>
     </fieldset>
     <p v-if="element.type !== 'cell' && !element.locked" class="text-muted">{{ t('itemMoveHint') }}</p>
+    <CropDialog v-if="cropping && 'asset' in element" :element="element" :src="api.asset(store.id)(element.asset)" @close="cropping = false" @crop="store.crop" />
   </section>
 </template>
