@@ -14,6 +14,8 @@ const font = (fam, pkg, w) => ['arabic', 'latin'].map((s) => {
 }).join('');
 const css = [['Cairo', 'cairo'], ['Amiri', 'amiri'], ['Plex', 'ibm-plex-sans-arabic']].flatMap(([a, b]) => [400, 700].map((w) => font(a, b, w))).join('');
 const logo = (c) => `<svg data-logo width="22mm" height="22mm" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="${c}"/><path d="M25 65 L50 25 L75 65 Z" fill="#fff"/><rect x="30" y="70" width="40" height="7" fill="#fff"/></svg>`;
+// A drawn emblem in the manner of calligraphic logos: strokes of uneven width that no engine should read.
+const emblem = '<svg data-logo width="42mm" height="30mm" viewBox="0 0 140 100" fill="none" stroke="#3a2b2b" stroke-linecap="round"><path d="M20 80C-5 60 40 10 60 30S30 95 50 92S80 60 74 20" stroke-width="7"/><path d="M78 88C90 70 88 40 100 14M94 86C108 66 104 40 116 18M108 80C122 62 118 44 130 26" stroke-width="10"/><path d="M50 92C70 97 100 97 112 78" stroke-width="5"/></svg>';
 const n = (minor, d = 2) => { const s = (minor / 10 ** d).toFixed(d); const [a, b] = s.split('.'); return a.replace(/\B(?=(\d{3})+$)/g, ',') + '.' + b; };
 const L = (s) => `<bdi dir="ltr">${s}</bdi>`;
 const page = (o) => `<!doctype html><html dir="${o.dir}"><meta charset="utf8"><style>${css}
@@ -23,8 +25,8 @@ h1{font-size:21pt;margin:0;color:${o.color};line-height:1.4}.co{font-weight:700;
 .meta{display:flex;justify-content:space-between;margin:8mm 0}.meta p{margin:0 0 1.5mm}
 table{width:100%;border-collapse:collapse}td,th{border:.3mm solid #8a94a3;padding:2mm 3mm;text-align:start}
 th{background:${o.color};color:#fff;font-weight:700}.sum{width:88mm;margin-inline-start:auto;margin-top:7mm}.sum tr:last-child td{font-weight:700;background:#e9eef5}
-.words{margin-top:9mm}footer{position:absolute;bottom:14mm;left:15mm;right:15mm;border-top:.3mm solid #8a94a3;padding-top:3mm;font-size:9pt}</style>
-<header><div><div class="co">${o.company}</div><div>${o.sub}</div></div>${logo(o.color)}<h1>${o.title}</h1></header>
+.words{margin-top:9mm}footer{position:absolute;bottom:14mm;left:15mm;right:15mm;border-top:.3mm solid #8a94a3;padding-top:3mm;font-size:9pt}${o.boxed ? 'td,th{border:.55mm solid #4a4040;text-align:center;padding:2.6mm 2mm}th{background:none;color:inherit;font-weight:400}.sum tr:last-child td{background:none;font-weight:400}.sum{width:80mm}' : ''}</style>
+<header><div><div class="co">${o.company}</div><div>${o.sub}</div></div>${o.boxed ? emblem : logo(o.color)}<h1>${o.title}</h1></header>
 <div class="meta"><div>${o.left.map((x) => `<p>${x}</p>`).join('')}</div><div>${o.right.map((x) => `<p>${x}</p>`).join('')}</div></div>
 <table><tr>${o.head.map((h) => `<th>${h}</th>`).join('')}</tr>${o.rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>
 <table class="sum">${o.sums.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>
@@ -66,6 +68,10 @@ const docs = {
     left: [`رقم الفاتورة: ${L('٠٠٤٧')}`, `تاريخ الإصدار: ${L('٠٥/١١/٢٠٢٦')}`, `تاريخ الاستحقاق: ${L('٢٠/١١/٢٠٢٦')}`], right: ['السادة: مدرسة المنار', `هاتف: ${L('٠٥٩-٨٧٦٥٤٣٢')}`],
     head: ['#', 'البيان', 'الكمية', 'سعر الوحدة', 'المجموع'], rows: [['١', 'حاسوب مكتبي', '٣', L('١٬٨٥٠٫٠٠'), L('٥٬٥٥٠٫٠٠')], ['٢', 'شاشة عرض', '٦', L('٤٧٩٫٥٠'), L('٢٬٨٧٧٫٠٠')], ['٣', 'لوحة مفاتيح', '١٥', L('٣٦٫٢٠'), L('٥٤٣٫٠٠')], ['٤', 'كابل شبكة', '٢٤', L('٧٫٢٥'), L('١٧٤٫٠٠')]],
     sums: [['المجموع الفرعي', L('٩٬١٤٤٫٠٠')], ['الخصم', L('١٤٤٫٠٠')], ['ضريبة القيمة المضافة ١٦٪', L('١٬٤٤٠٫٠٠')], ['الإجمالي المستحق', L('١٠٬٤٤٠٫٠٠')]], words: 'فقط عشرة آلاف وأربعمئة وأربعون شيكلا لا غير', foot: 'شكرا لتعاملكم معنا.' },
+  'boxed-ar': { dir: 'rtl', font: 'Plex', boxed: true, color: '#3a2b2b', company: 'مطعم السنديان', sub: 'طولكرم، دوار النخلة', title: 'فاتورة مبيعات',
+    left: [`التاريخ: ${L('2026-11-08')}`, 'طاولة رقم: 7'], right: ['اسم الزبون: Green Fork'],
+    head: ['م', 'اسم الصنف', 'الكمية', 'السعر', 'الإجمالي'], rows: [[1, 'عصير برتقال', 10, 10, 100], [2, 'معكرونة بالدجاج', 3, 35, 105], [3, 'فطيرة زعتر كبيرة', 6, 40, 240], [4, 'سلة خبز محمص', 1, 35, 35], [5, 'سلطة خضار', 2, 10, 20]],
+    sums: [['المجموع', 500], ['الخصم', 0], ['الإضافة', 0], ['الإجمالي', 500]], words: 'ملاحظات: الطلب جاهز للاستلام', foot: 'شكرا لزيارتكم.' },
   'line-tax-en': { dir: 'ltr', font: 'Plex', color: '#444c56', company: 'Meridian Tools Co', sub: '51 Foundry Lane, Derby', title: 'QUOTATION',
     left: ['Quotation no: Q-118', 'Date: 5 May 2026'], right: ['Customer: Oakfield Farm'],
     head: ['Item', 'Qty', 'Unit price', 'Discount', 'Tax 16%', 'Total'], rows: [['Hand drill', 10, '25.00', '25.00', '36.00', '261.00'], ['Work bench', 4, '80.00', '0.00', '51.20', '371.20'], ['Tool chest', 3, '19.99', '5.99', '8.64', '62.62']],

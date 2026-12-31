@@ -47,6 +47,36 @@ def faint(name, out, angle=1.7):
     cv2.imwrite(str(out), np.clip(page, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 85])
 
 
+def creased(name, out, seed, width=1240, quality=72):
+    """Folded and curled paper, brightened by a phone app and sent through a chat app, which makes it small."""
+    r = np.random.default_rng(seed)
+    page = cv2.imread(str(IMG / f'{name}.png')).astype(np.float32)
+    h, w = page.shape[:2]
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    u, v = x / w, y / h
+    k = w / 210
+    a = r.uniform(.6, 1, 6) * r.choice([-1, 1], 6)
+    dy = k * (2.4 * a[0] * np.sin(np.pi * u) * (.4 + v) + 1.3 * a[1] * np.sin(2 * np.pi * u + a[2]) + 2 * a[3] * (u - .5) * v)
+    dx = k * (2.2 * a[4] * np.sin(np.pi * v) * (.5 + u) + 1.2 * a[5] * np.sin(2 * np.pi * v + a[0]))
+    page = cv2.remap(page, (x + dx).astype(np.float32), (y + dy).astype(np.float32), cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    for at, across in ((r.uniform(.25, .4), u), (r.uniform(.45, .6), v)):  # the ink flakes off along a fold
+        gone = np.exp(-(((across - at) * (w if across is u else h) / k) / r.uniform(.5, .9)) ** 4)
+        gone *= cv2.resize(r.uniform(.35, 1.3, (60, 1) if across is u else (1, 60)).astype(np.float32), (w, h)).clip(0, 1)
+        page = page + (255 - page) * gone[..., None] * .92
+    cloud = cv2.resize(r.normal(0, 1, (12, 9)).astype(np.float32), (w, h), interpolation=cv2.INTER_CUBIC)
+    rough = cv2.resize(r.normal(0, 1, (60, 45)).astype(np.float32), (w, h), interpolation=cv2.INTER_CUBIC)
+    shade = np.clip((cloud + .25 * rough - .75) * 45, 0, 38)  # what is left of the shadows after brightening
+    page = page - shade[..., None] * np.array([1, 1.05, .95], np.float32)
+    page = cv2.GaussianBlur(page, (0, 0), 1.6) + r.normal(0, 2, page.shape)
+    small = cv2.resize(np.clip(page, 0, 255), (width, round(width * h / w)), interpolation=cv2.INTER_AREA)
+    cv2.imwrite(str(out), small.astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, quality])
+
+
+creased('boxed-ar', OUT / 'creased-boxed.jpg', 3)
+creased('invoice-ar', OUT / 'creased-ar.jpg', 5)
+creased('checks-en', OUT / 'creased-en.jpg', 8)
+if 'creased' in sys.argv:
+    sys.exit()
 photo('invoice-ar', OUT / 'photo-ar.jpg', [(420, 520), (2560, 400), (2760, 3560), (240, 3420)])
 photo('invoice-en', OUT / 'photo-en.jpg', [(520, 380), (2700, 560), (2520, 3640), (300, 3480)])
 photo('contract-ar', OUT / 'photo-contract.jpg', [(380, 460), (2640, 520), (2700, 3640), (260, 3560)])

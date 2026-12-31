@@ -66,8 +66,9 @@ def main(name, pdf, model_path, out=None, number=1):
     a, b = cv2.cvtColor(orig, cv2.COLOR_BGR2GRAY), cv2.cvtColor(page, cv2.COLOR_BGR2GRAY)
 
     off = []
+    inset = .9 if name == 'boxed-ar' else .4  # its frame is .55 mm thick, and the frame is not the text
     for l in truth['lines']:
-        box = (l['x'] + .4, l['y'] + .4, l['w'] - .8, l['h'] - .8)
+        box = (l['x'] + inset, l['y'] + inset, l['w'] - 2 * inset, l['h'] - 2 * inset)
         p, q = ink_box(a, box, k), ink_box(b, box, k)
         if p is not None and q is not None:
             off.append((float(np.abs(p - q).max()), l['text']))

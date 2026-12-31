@@ -63,6 +63,13 @@ try {
       const b = fits[l.id][family];
       return { l, b, size: (l.ink.w > l.ink.h * 1.6 && b.shape < 0.35 ? b.sw : b.sh) * px }; // a shape this wrong means the text was misread
     });
+    // A fold or a stain that runs through a line makes it seem tall. When neither its width nor its size makes sense, the page decides.
+    const sizes = res.filter((r) => r.b.shape < 0.2).map((r) => r.size).sort((a, b) => a - b);
+    const usual = sizes[sizes.length >> 1];
+    if (sizes.length > 5) for (const r of res) if (r.b.shape > 0.3 && (r.size > usual * 1.4 || r.size < usual * 0.6)) {
+      const byWidth = r.b.sw * px;
+      r.size = byWidth > usual * 0.7 && byWidth < usual * 1.4 ? byWidth : usual;
+    }
     // A justified paragraph stretches its spaces, so the width of such a line says nothing about its size.
     // These lines reach both edges together with at least one more line; their size comes from their height and their neighbours.
     const words = (l) => l.text.trim().split(/\s+/).length;

@@ -19,13 +19,36 @@ final class LocalAnalyzer implements DocumentAnalyzer
     public function analyze(array $layout, string $dir): Analysis
     {
         $lines = [];
+        $western = self::western($layout['segments']);
         foreach ($layout['segments'] as $segment) {
             $readings = array_column($segment['readings'], 'text', 'engine');
-            $text = $readings['pdf_text'] ?? implode(' ', array_filter(array_map($this->pick(...), $segment['parts'] ?? [$readings]), fn (string $t): bool => $t !== ''));
+            $parts = array_map(fn (array $r): array => $western ? array_diff_key($r, ['numerals' => 0]) : $r, $segment['parts'] ?? [$readings]);
+            $text = $readings['pdf_text'] ?? implode(' ', array_filter(array_map($this->pick(...), $parts), fn (string $t): bool => $t !== ''));
             $lines[$segment['id']] = ['text' => $text === '' ? null : $text, 'role' => null, 'alternatives' => []];
         }
 
         return new Analysis($lines, 'ocr', self::kind(implode(' ', array_filter(array_column($lines, 'text'))), $layout['page']['renderMode'] ?? 'clean'));
+    }
+
+    /**
+     * Whether the page is plainly written with 0123, so that a lone "٩٥" on it is a worn 105.
+     *
+     * @param  list<array<string, mixed>>  $segments
+     */
+    private static function western(array $segments): bool
+    {
+        [$western, $eastern] = [0, 0];
+        foreach ($segments as $segment) {
+            foreach ($segment['parts'] ?? [array_column($segment['readings'], 'text', 'engine')] as $r) {
+                if (isset($r['numerals'])) {
+                    $eastern++;
+                } elseif (preg_match('/[0-9]/', $r['tesseract'] ?? '') && $r['tesseract'] === ($r['paddle_words'] ?? null)) {
+                    $western++;
+                }
+            }
+        }
+
+        return $western >= 5 && $western > 3 * $eastern;
     }
 
     /** Judged by the words such documents carry. It only names the document; nothing is read differently for it. */

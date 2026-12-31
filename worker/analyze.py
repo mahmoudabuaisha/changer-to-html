@@ -84,7 +84,8 @@ class Page:
             long = (self.px(7), 1) if d == 'h' else (1, self.px(5))
             k = cv2.getStructuringElement(cv2.MORPH_RECT, thin)
             hat = cv2.max(cv2.morphologyEx(g, cv2.MORPH_TOPHAT, k), cv2.morphologyEx(g, cv2.MORPH_BLACKHAT, k))
-            m = (hat > 22).astype(np.uint8) * 255
+            # Half the strength of the line itself, so that blur does not make it wide enough to touch its neighbour.
+            m = ((hat > 22) & (hat > .45 * cv2.dilate(hat, k))).astype(np.uint8) * 255
             # A border between a dark header and white paper is a step, not a stroke.
             a = g.astype(np.int16)
             step = np.zeros_like(m)
@@ -92,7 +93,9 @@ class Page:
                 step[3:-3] = (np.abs(a[6:] - a[:-6]) > 30) * 255
             else:
                 step[:, 3:-3] = (np.abs(a[:, 6:] - a[:, :-6]) > 30) * 255
-            m |= cv2.morphologyEx(step, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, long))
+            open_long = cv2.getStructuringElement(cv2.MORPH_RECT, long)
+            step[cv2.dilate(cv2.morphologyEx(m, cv2.MORPH_OPEN, open_long), k) > 0] = 0  # the edges of a stroke that is already found
+            m |= cv2.morphologyEx(step, cv2.MORPH_OPEN, open_long)
             close = (3, 1) if d == 'h' else (1, 3)
             m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, close))
             m = cv2.morphologyEx(m, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, long))
@@ -108,19 +111,68 @@ class Page:
 
 
 def stroke(p, mask_box, horizontal):
-    """Colour and thickness of a rule, sampled across it at several places."""
+    """Colour and thickness of a rule, sampled across it at several places. A line that wavers is not a thick one."""
     x, y, w, h = mask_box
     pad = p.px(.6)
     if horizontal:
         s = p.img[max(0, y - pad):y + h + pad, x + w // 10:x + w - w // 10].astype(np.float32)
-        prof = np.median(s, axis=1)
     else:
-        s = p.img[y + h // 10:y + h - h // 10, max(0, x - pad):x + w + pad].astype(np.float32)
-        prof = np.median(s, axis=0)
-    side = np.minimum(np.abs(prof - prof[0]).max(1), np.abs(prof - prof[-1]).max(1))
-    peak = int(side.argmax())
-    width = float(side.sum() / max(side.max(), 1))
-    return {'color': hexcolor(prof[peak]), 'widthMm': round(width / p.k, 3), 'style': 'solid'}
+        s = p.img[y + h // 10:y + h - h // 10, max(0, x - pad):x + w + pad].astype(np.float32).transpose(1, 0, 2)
+    found = []
+    for part in np.array_split(s, 7 if s.shape[1] > 70 else 1, axis=1):
+        prof = np.median(part, axis=1)
+        side = np.minimum(np.abs(prof - prof[0]).max(1), np.abs(prof - prof[-1]).max(1))
+        found.append((float(side.max()), float(side.sum() / max(side.max(), 1)), prof[int(side.argmax())]))
+    seen = [f for f in found if f[0] > .4 * max(f[0] for f in found)] or found
+    return {'color': hexcolor(np.median([f[2] for f in seen], axis=0)), 'widthMm': round(float(np.median([f[1] for f in seen])) / p.k, 3), 'style': 'solid'}
+
+
+def without_border(m, thin):
+    """Slivers of the cell's own border that lie along its edge are not text."""
+    h, w = m.shape
+    # Paper showing through a coloured cell along a fold crosses all of it. No letter does.
+    m[:, (m > 0).mean(0) > .93] = 0
+    m[(m > 0).mean(1) > .93] = 0
+    # A slanted border enters along a good part of a side. Only the strip next to that side is taken away.
+    if min(h, w) > 4 * thin:
+        lab = cv2.connectedComponents(m, connectivity=8)[1]
+        for a, l in ((m, lab), (m[::-1], lab[::-1]), (m.T, lab.T), (m.T[::-1], lab.T[::-1])):
+            band = max(1, thin // 4)
+            along = np.bincount(np.where(l[:band] > 0, l[:band], 0).max(0), minlength=int(l.max()) + 1)
+            for i in np.nonzero(along[1:] > .25 * a.shape[1])[0] + 1:
+                a[:thin][l[:thin] == i] = 0
+    for x, y, cw, ch, _ in comps(m):
+        # Letters keep clear of a border, so what lies wholly in the strip beside it is the border.
+        if x + cw <= thin or x >= w - thin or y + ch <= thin or y >= h - thin:
+            m[y:y + ch, x:x + cw] = 0
+    return m
+
+
+def mend(p, hm, vm):
+    """A fold hides a piece of a line. An end that stops in the open goes on to the line it was heading for."""
+    reach, near = p.px(7), p.px(1)
+    for m, across in ((hm, vm), (vm, hm)):
+        flip = m is vm
+        a, b = (m.T, across.T) if flip else (m, across)
+        lines = [c for c in comps(np.ascontiguousarray(a)) if c[2] > p.px(9) and c[3] < p.px(5)]
+        walls = [c for c in comps(np.ascontiguousarray(b)) if c[3] > p.px(9) and c[2] < p.px(5)]
+        for x, y, w, h, _ in lines:
+            cy, end = y + h / 2, x + w
+            crosses = lambda c: c[1] - near <= cy <= c[1] + c[3] + near
+            if any(crosses(c) and abs(c[0] + c[2] / 2 - end) < near + c[2] for c in walls):
+                continue  # it ends at a corner
+            ahead = [c[0] for c in lines if end < c[0] < end + reach and abs(c[1] + c[3] / 2 - cy) < near]
+            ahead += [c[0] + c[2] for c in walls if end < c[0] + c[2] < end + reach and crosses(c)]
+            if ahead:
+                a[y:y + h, end - 1:min(ahead) + 1] = 255
+        for x, y, w, h, _ in lines:
+            cy = y + h / 2
+            crosses = lambda c: c[1] - near <= cy <= c[1] + c[3] + near
+            if any(crosses(c) and abs(c[0] + c[2] / 2 - x) < near + c[2] for c in walls):
+                continue
+            before = [c[0] for c in walls if x - reach < c[0] < x and crosses(c)]
+            if before:
+                a[y:y + h, max(before):x + 1] = 255
 
 
 def find_tables(p, hm, vm):
@@ -140,27 +192,62 @@ def find_tables(p, hm, vm):
         # Two lines closer than 2 mm are one border, seen double in a slanted or blurred picture.
         ys = merge([y + c[1] + c[3] / 2 for c in hs], p.px(2))
         xs = merge([x + c[0] + c[2] / 2 for c in vs], p.px(2))
+        # A border closes at least one row from top to bottom. The stems of letters in a low table do not.
+        def closes(v, across, m, flip):
+            for a, b in zip(across, across[1:]):
+                a, b = int(a) + 3, int(b) - 2
+                near = slice(max(0, int(v) - p.px(1)), int(v) + p.px(1) + 1)
+                strip = m[near, a:b].max(0) if flip else m[a:b, near].max(1)
+                if strip.size and (strip > 0).mean() > .8:
+                    return True
+            return False
+
+        xs = [v for v in xs if closes(v, ys, vm, False)]
+        ys = [v for v in ys if closes(v, xs, hm, True)]
         if len(ys) < 2 or len(xs) < 2:
             continue
+        thick = [float(np.median([c[3] for c in hs])), float(np.median([c[2] for c in vs]))]
         # The typical line, because one beside a dark header picks up some of its colour.
         each = [stroke(p, (x + c[0], y + c[1], c[2], c[3]), True) for c in hs] + [stroke(p, (x + c[0], y + c[1], c[2], c[3]), False) for c in vs]
         each.sort(key=lambda s: sum(int(s['color'][i:i + 2], 16) for i in (1, 3, 5)))
         st = each[len(each) // 2]
-        tables.append({'xs': xs, 'ys': ys, 'stroke': st})
-        used.append((x, y, w, h))
+        tables.append({'xs': xs, 'ys': ys, 'stroke': st, 'thick': thick})
+        o = max(thick) + p.px(.6)  # only the grid itself; a word that touches the frame is still a word
+        used.append((int(xs[0] - o), int(ys[0] - o), int(xs[-1] - xs[0] + 2 * o), int(ys[-1] - ys[0] + 2 * o)))
     return tables, used
 
 
-def without_letters(p, vm, used):
-    """The stem of a large I or an alef is as straight as a rule, but it has letters right beside it."""
-    dark = np.abs(p.img.astype(np.int16) - p.bg).max(2) > 60
-    for x, y, w, h, _ in comps(vm):
-        if h > p.px(12) or any(u[0] - 4 <= x <= u[0] + u[2] + 4 and u[1] - 4 <= y <= u[1] + u[3] + 4 for u in used):
-            continue
-        near = p.px(1.6)
-        left, right = dark[y:y + h, max(0, x - near):max(0, x - 3)], dark[y:y + h, x + w + 3:x + w + near]
-        if left.sum() + right.sum() > .15 * h * near:
-            vm[y:y + h, x:x + w] = 0
+def without_letters(p, hm, vm, used):
+    """The stem of a large I and the joined base of an Arabic word are as straight as a rule, but the rest of the letter is right beside them."""
+    dark = (np.abs(p.img.astype(np.int16) - p.bg).max(2) > 40).astype(np.uint8)
+    shape = cv2.connectedComponents(dark, connectivity=8)[1]
+    near = p.px(1.6)
+    for m, other, flip, most in ((hm, vm, True, 45), (vm, hm, False, 12)):  # joined bases first, or they pass for lines that a stem meets
+        found = []
+        walls = np.zeros_like(other)  # a real corner is not a letter
+        for x, y, w, h, _ in comps(other):
+            if (h if flip else w) > p.px(12):
+                walls[max(0, y - 3):y + h + 3, max(0, x - 3):x + w + 3] = 1
+        for x, y, w, h, _ in comps(m):
+            if (w if flip else h) > p.px(most) or any(u[0] - 4 <= x <= u[0] + u[2] + 4 and u[1] - 4 <= y <= u[1] + u[3] + 4 for u in used):
+                continue
+            if flip:
+                own = shape[y:y + h, x:x + w]
+                own = own[own > 0]
+                if not own.size:
+                    continue
+                own = np.bincount(own).argmax()  # an underline is not joined to the words above it
+                sides = [(slice(max(0, y - near), max(0, y - 3)), slice(x, x + w)), (slice(y + h + 3, y + h + near), slice(x, x + w))]
+                beside = sum(int(((shape[s] == own) & (walls[s] == 0)).sum()) for s in sides)
+            else:
+                sides = [(slice(y, y + h), slice(max(0, x - near), max(0, x - 3))), (slice(y, y + h), slice(x + w + 3, x + w + near))]
+                beside = sum(int(dark[s].sum()) for s in sides)
+                if not walls[max(0, y - p.px(1.2)):y + h + p.px(1.2), max(0, x - p.px(1.2)):x + w + p.px(1.2)].any():
+                    beside = np.inf  # too short to divide anything, and it meets no other line
+            if beside > .15 * max(w, h) * near:
+                found.append((slice(y, y + h), slice(x, x + w)))
+        for s in found:
+            m[s] = 0
 
 
 def segments(p, ink, regions):
@@ -339,6 +426,31 @@ def find_pictures(p, fillmask, used):
     return pictures, panels
 
 
+def figures(p, used):
+    """Drawn lettering and emblems: one connected shape several times taller than the text around it."""
+    d = (np.abs(p.img.astype(np.int16) - p.bg).max(2) > 40).astype(np.uint8)
+    for x, y, w, h in used:
+        d[max(0, y - 4):y + h + 4, max(0, x - 4):x + w + 4] = 0
+    d = cv2.morphologyEx(d, cv2.MORPH_CLOSE, np.ones((p.px(1.2),) * 2, np.uint8))
+    cs = comps(d)
+    usual = [c[3] for c in cs if p.px(1.5) < c[3] < p.px(15)]
+    if not usual:
+        return []
+    tall = max(p.px(14), 3.5 * float(np.median(usual)))
+    out = []
+    for x, y, w, h, area in cs:
+        if h > tall and w > p.px(14) and area > .18 * w * h:
+            out.append([x, y, x + w, y + h])
+    for x, y, w, h, area in cs:  # dots and strokes that belong to it
+        for o in out:
+            level = min(y + h, o[3]) - max(y, o[1]) > .5 * h
+            if h > 1.8 * float(np.median(usual)) and level and x < o[2] + p.px(2.5) and o[0] - p.px(2.5) < x + w:
+                o[:] = [min(o[0], x), min(o[1], y), max(o[2], x + w), max(o[3], y + h)]
+            if o[0] - p.px(2) < x and x + w < o[2] + p.px(2) and o[1] - p.px(2) < y and y + h < o[3] + p.px(2):
+                o[:] = [min(o[0], x), min(o[1], y), max(o[2], x + w), max(o[3], y + h)]
+    return [{'px': (a, b, c - a, e - b)} for a, b, c, e in out]
+
+
 def take_marks(p, out):
     """Cuts signatures, stamps, codes, tick boxes and dashed lines out of the page before its text is looked for."""
     found, ticks, dashes = [], [], []
@@ -386,6 +498,19 @@ def design_text(p, mode, used):
     return [b for b in boxes if letters[tuple(b)]]
 
 
+def leftover(p, s, segs, used, hm, vm):
+    """A sliver of a worn line, or a lone speck of dirt far from any word, is not text."""
+    x, y, w, h = s['px']
+    if max(w, h) <= p.px(1.2):
+        near = p.px(4)
+        return not any(o is not s and o['px'][0] - near < x + w and x < o['px'][0] + o['px'][2] + near and o['px'][1] - near < y + h and y < o['px'][1] + o['px'][3] + near for o in segs)
+    if min(w, h) > p.px(.9) or max(w, h) < 3 * min(w, h):
+        return False
+    near = p.px(1.5)
+    area = (slice(max(0, y - near), y + h + near), slice(max(0, x - near), x + w + near))
+    return bool(hm[area].any() or vm[area].any()) or any(u[0] <= x + w / 2 <= u[0] + u[2] and u[1] <= y + h / 2 <= u[1] + u[3] for u in used)
+
+
 def run(src, out, size=None, pdf=None, mode=None):
     out.mkdir(parents=True, exist_ok=True)
     img = cv2.imread(str(src), cv2.IMREAD_COLOR)
@@ -396,6 +521,7 @@ def run(src, out, size=None, pdf=None, mode=None):
     p = Page(img, size)
     found, ticks, dashes = take_marks(p, out)
     hm, vm = p.rules()
+    mend(p, hm, vm)
     tables, used = find_tables(p, hm, vm)
     texts, background = design_text(p, mode, used), None
     if texts is not None:
@@ -403,11 +529,20 @@ def run(src, out, size=None, pdf=None, mode=None):
         lifted, _, p.img = artwork.lift(p.img, texts, p.px)
         tables, used = [], []
         hm[:], vm[:] = 0, 0
-    without_letters(p, vm, used)
+    without_letters(p, hm, vm, used)
     fillmask = p.fills()
-    rulemask = cv2.dilate(cv2.bitwise_or(hm, vm), np.ones((5, 5), np.uint8))
+    # The mask holds the strong middle of each line; its blurred sides are ink as well.
+    widths = [min(c[2], c[3]) for c in comps(hm) + comps(vm) if max(c[2], c[3]) > p.px(12)]
+    soft = max(5, int(1.6 * np.median(widths)) | 1) if widths else 5
+    rulemask = cv2.dilate(cv2.bitwise_or(hm, vm), np.ones((soft, soft), np.uint8))
 
     pictures, panels = find_pictures(p, fillmask, used)
+    if texts is None:
+        def inside(b, o):
+            return o[0] < b[0] + b[2] / 2 < o[0] + o[2] and o[1] < b[1] + b[3] / 2 < o[1] + o[3]
+
+        whole = [f for f in figures(p, used) if not any(inside(f['px'], b['px']) and b['px'][2] * b['px'][3] > f['px'][2] * f['px'][3] for b in pictures + panels)]
+        pictures = whole + [b for b in pictures if not any(inside(b['px'], f['px']) for f in whole)]
     if texts is not None:
         pictures, panels = loose_pictures(p, [t['px'] for t in lifted]), []
     for b in pictures:
@@ -425,17 +560,16 @@ def run(src, out, size=None, pdf=None, mode=None):
         for r in range(len(t['ys']) - 1):
             for c in range(len(t['xs']) - 1):
                 x0, x1, y0, y1 = t['xs'][c], t['xs'][c + 1], t['ys'][r], t['ys'][r + 1]
-                m = p.px(.45)
-                box = (int(x0 + m), int(y0 + m), int(x1 - x0 - 2 * m), int(y1 - y0 - 2 * m))
+                mx, my = (max(p.px(.45), int(v + p.px(.25))) for v in t['thick'][::-1])
+                box = (int(x0 + mx), int(y0 + my), int(x1 - x0 - 2 * mx), int(y1 - y0 - 2 * my))
                 roi = p.img[box[1]:box[1] + max(0, box[3]), box[0]:box[0] + max(0, box[2])].astype(np.int16)
                 if not roi.size:  # too narrow to hold anything
                     t['cells'].append({'r': r, 'c': c, 'fill': None})
                     continue
-                edge = np.concatenate([roi[:3].reshape(-1, 3), roi[-3:].reshape(-1, 3)])
-                bg = np.median(edge, axis=0)
+                bg = np.median(roi.reshape(-1, 3), axis=0)  # text never covers half a cell, but a bent border can cover its edge
                 d = np.abs(roi - bg).max(2)
                 thr = max(40, .35 * np.percentile(d, 99.8))
-                ink[box[1]:box[1] + box[3], box[0]:box[0] + box[2]] = (d > thr) * 255
+                ink[box[1]:box[1] + box[3], box[0]:box[0] + box[2]] = without_border((d > thr).astype(np.uint8) * 255, max(p.px(.7), int(1.5 * max(t['thick']))))
                 fill = None if np.abs(bg - p.bg).max() < 6 else hexcolor(bg)
                 t['cells'].append({'r': r, 'c': c, 'fill': fill})
                 regions.append({'px': box, 'cell': [ti, r, c], 'fill': bg})
@@ -458,7 +592,8 @@ def run(src, out, size=None, pdf=None, mode=None):
         regions.append({'px': b['px'], 'cell': None, 'fill': b['bg']})
     if texts is None:
         segs = segments(p, ink, regions)
-        segs += segments(p, free, [{'px': (0, 0, p.w, p.h), 'cell': None, 'fill': p.bg}])
+        loose = segments(p, free, [{'px': (0, 0, p.w, p.h), 'cell': None, 'fill': p.bg}])
+        segs += [s for s in loose if not leftover(p, s, loose, used, hm, vm)]
     else:
         segs = [{'px': t['px'], 'cell': None, 'fill': p.bg, 'ink': t['ink'], 'gray': (255 - around(t, p.px(.35)) * 255).astype(np.float32)} for t in lifted]
     segs.sort(key=lambda s: (round(s['px'][1] / p.px(3)), s['px'][0]))
@@ -497,16 +632,30 @@ def run(src, out, size=None, pdf=None, mode=None):
     rules = []
     for m, hor in ((hm, True), (vm, False)):
         for x, y, w, h, _ in comps(m):
+            for u in used:  # a line of the table that runs on past it: the part outside is a line of its own
+                at, size, u0, u1 = (x, w, u[0], u[0] + u[2]) if hor else (y, h, u[1], u[1] + u[3])
+                beside = u[1] <= y + h / 2 <= u[1] + u[3] if hor else u[0] <= x + w / 2 <= u[0] + u[2]
+                before, after = u0 - at, at + size - u1
+                if beside and max(before, after) > p.px(8) and before < size and after < size:
+                    at, size = (at, before) if before > after else (u1, after)
+                    x, y, w, h = (at, y, size, h) if hor else (x, at, w, size)
             cx, cy = x + w / 2, y + h / 2
             inside = [b['px'] for b in pictures] + used
             if any(u[0] - 4 <= cx <= u[0] + u[2] + 4 and u[1] - 4 <= cy <= u[1] + u[3] + 4 for u in inside):
                 continue
-            if (h if hor else w) > p.px(1.6):
+            if (h if hor else w) > p.px(3):
                 continue
             if any(x < s['px'][0] + s['px'][2] and s['px'][0] < x + w and y < s['px'][1] + s['px'][3] and s['px'][1] < y + h for s in segs):
                 continue
             a, b = ((x, cy), (x + w, cy)) if hor else ((cx, y), (cx, y + h))
             rules.append({'from': [round(a[0] / p.k, 3), round(a[1] / p.k, 3)], 'to': [round(b[0] / p.k, 3), round(b[1] / p.k, 3)], 'stroke': stroke(p, (x, y, w, h), hor)})
+    # The blurred edge of a thick line can pass for a second, pale line right beside it.
+    def shadow(r):
+        i = 0 if r['from'][1] == r['to'][1] else 1
+        return any(o is not r and (0 if o['from'][1] == o['to'][1] else 1) == i and o['stroke']['widthMm'] > 2.5 * r['stroke']['widthMm'] and abs(o['from'][1 - i] - r['from'][1 - i]) < 1.6
+                   and o['from'][i] - 1 <= r['from'][i] and r['to'][i] <= o['to'][i] + 1 for o in rules)
+
+    rules = [r for r in rules if not shadow(r)]
     pics = []
     for b in pictures:
         x, y, w, h = b['px']

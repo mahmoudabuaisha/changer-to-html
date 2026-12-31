@@ -35,4 +35,14 @@ final class EasternDigitsTest extends TestCase
         $this->assertSame(['money', 1044000, 'arabic_indic', '٬', '٫'], [$kind, $value['amountMinor'], $value['format']['digits'], $value['format']['groupSeparator'], $value['format']['decimalSeparator']]);
         $this->assertSame('2026-11-20', ValueParser::parse('٢٠/١١/٢٠٢٦', null)[1]['iso']);
     }
+
+    public function test_a_page_written_with_0123_keeps_them(): void
+    {
+        $same = fn (string $t, string $id): array => ['id' => $id, 'readings' => array_map(fn (string $e): array => ['engine' => $e, 'text' => $t], ['tesseract', 'paddle', 'paddle_words'])];
+        $worn = ['id' => 'w', 'readings' => [], 'parts' => [['tesseract' => '10', 'paddle' => '105', 'paddle_words' => '105', 'numerals' => '٩٥']]];
+        $clear = array_map(fn (int $n): array => $same((string) $n, "s$n"), [10, 35, 240, 40, 500]);
+
+        $this->assertSame('105', (new LocalAnalyzer)->analyze(['segments' => [...$clear, $worn]], '')->lines['w']['text']);
+        $this->assertSame('٩٥', (new LocalAnalyzer)->analyze(['segments' => [$worn]], '')->lines['w']['text']);
+    }
 }

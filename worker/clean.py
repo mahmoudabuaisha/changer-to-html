@@ -11,6 +11,9 @@ import sys
 import cv2
 import numpy as np
 
+import analyze
+import flatten
+
 A4 = 297 / 210
 
 
@@ -180,6 +183,9 @@ def even_light(img):
     return np.clip(255 - d * keep, 0, 255).astype(np.uint8), True
 
 
+BENT = 1.0  # mm a ruled line strays before the paper counts as creased
+
+
 def main(src, dst, info, corners=None):
     img = cv2.imread(src)
     if img is None:
@@ -210,10 +216,28 @@ def main(src, dst, info, corners=None):
     if q is not None:  # a sliver of desk can remain along the edge
         e = round(.004 * max(H, W))
         img = cv2.copyMakeBorder(img[e:-e, e:-e], e, e, e, e, cv2.BORDER_REPLICATE) if is_design(paper(img))[0] else cv2.copyMakeBorder(img[e:-e, e:-e], e, e, e, e, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+    bend = 0.0
+    if not is_design(paper(img))[0]:
+        H, W = img.shape[:2]
+        k = W / analyze.page_size(W, H)[0]
+
+        def rules(i):
+            return analyze.Page(i).rules()
+
+        # A picture that some app already brightened can still show folded paper.
+        # Flat paper, however shaded, is left alone: this treatment costs it fine detail.
+        if flatten.straighten(img, k, rules)[1] >= BENT:
+            img = flatten.without_stains(img, k)
+            for _ in range(2):  # the second look finds the lines that were too bent for the first
+                img, b = flatten.straighten(img, k, rules)
+                bend = max(bend, b)
+                if not b:
+                    break
+            img = flatten.without_edges(img)
     cv2.imwrite(dst, img)
     pathlib.Path(info).write_text(json.dumps({
         'kind': kind, 'corners': None if q is None else [[round(float(x), 1), round(float(y), 1)] for x, y in q],
-        'chosenBy': 'user' if chosen else 'auto', 'angle': round(angle, 2), 'relit': changed,
+        'chosenBy': 'user' if chosen else 'auto', 'angle': round(angle, 2), 'relit': changed, 'bendMm': bend,
         'matrix': [round(float(v), 9) for v in (m / m[2, 2]).ravel()], 'rawWidth': w, 'rawHeight': h}))
 
 

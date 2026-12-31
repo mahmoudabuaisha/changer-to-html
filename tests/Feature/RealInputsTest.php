@@ -99,6 +99,22 @@ class RealInputsTest extends TestCase
         $this->assertStringContainsString('3', Process::run([config('documents.python'), '-c', 'import sys,pypdfium2;print(len(pypdfium2.PdfDocument(sys.argv[1])))', $pdf])->output());
     }
 
+    public function test_creased_paper_keeps_its_tables_and_gains_no_stains(): void
+    {
+        $page = $this->convert('creased-boxed.jpg')['model']['pages'][0];
+        $tables = array_values(array_filter($page['elements'], fn (array $e): bool => $e['type'] === 'table'));
+        $this->assertSame([[5, 6], [2, 4]], array_map(fn (array $t): array => [count($t['columns']), count($t['rows'])], $tables));
+        foreach ($page['elements'] as $e) {
+            $this->assertNull($e['type'] === 'cell' ? $e['style']['fill'] : null);
+        }
+        $lines = $this->lines($page);
+        foreach (['فاتورة مبيعات', 'معكرونة بالدجاج', '105', '240', 'الإجمالي'] as $want) {
+            $this->assertContains($want, $lines);
+        }
+        $this->assertNotContains('[؟]', $lines);
+        $this->assertNoSilentErrors($page, 'boxed-ar');
+    }
+
     public function test_a_photo_is_straightened_and_its_corners_can_be_changed(): void
     {
         $doc = $this->convert('photo-en.jpg');
