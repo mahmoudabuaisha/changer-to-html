@@ -17,33 +17,31 @@
 
 ## التشغيل
 
-تحتاج إلى PHP 8.3 وComposer وNode 22.18 أو أحدث وPython 3 وTesseract مع اللغة العربية. إذا نقص شيء، يخبرك أمر التثبيت بما تثبّته.
+### على Windows
 
-**على Windows:** الأداة لا تعمل من CMD مباشرة. ثبّت Ubuntu داخل Windows من PowerShell مفتوح كمسؤول، ثم أعد تشغيل الجهاز:
+افتح مجلد المشروع، وانقر مرتين على `windows-install.cmd`. يثبّت كل ما يلزم، وقد يطلب Windows إذنك لتثبيت Tesseract. بعدها انقر مرتين على `windows-start.cmd`، فتُفتح الأداة في المتصفح. لإيقافها أغلق النافذة السوداء.
 
-</div>
+بعد كل تحديث للكود، شغّل `windows-install.cmd` مرة أخرى. ضع المشروع في مسار بحروف إنجليزية.
 
-```powershell
-wsl --install -d Ubuntu-24.04
-```
+### على Ubuntu 24.04
 
-<div dir="rtl">
-
-ثم افتح Ubuntu من قائمة ابدأ، ونزّل المشروع بداخله. أمر `setup-ubuntu` يثبّت البرامج الناقصة والأداة معًا، ويصلح لأي Ubuntu 24.04:
+يثبّت هذا الأمر البرامج الناقصة والأداة معًا:
 
 </div>
 
 ```bash
-git clone https://github.com/mahmoudabuaisha/changer-to-html.git ~/changer-to-html
+./setup-ubuntu
 ```
 
 ```bash
-cd ~/changer-to-html && ./setup-ubuntu
+./start
 ```
 
 <div dir="rtl">
 
-بعدها استخدم `./start`. على الأنظمة الأخرى:
+### على الأنظمة الأخرى
+
+تحتاج إلى PHP 8.3 وComposer وNode 22.18 أو أحدث وPython 3 وTesseract مع اللغة العربية. إذا نقص شيء، يخبرك أمر التثبيت:
 
 </div>
 
@@ -120,7 +118,7 @@ See the [plan](docs/PLAN.md), the [decisions](docs/DECISIONS.md) and the [measur
 
 You need PHP 8.3, Composer, Node 22.18 or later, Python 3, and Tesseract with Arabic. The install command names anything that is missing.
 
-Run `./install` once and again after every update, then `./start`, and open `http://127.0.0.1:8000`. On Windows, install Ubuntu with `wsl --install -d Ubuntu-24.04`, clone the project inside it and run `./setup-ubuntu`, which installs the missing programs and the tool. Without a Claude key, documents are read locally with OCR and nothing is sent anywhere. With `ANTHROPIC_API_KEY` set in `.env`, page images go to the Claude API, where Anthropic keeps them for 30 days. The Settings page shows whether a key is present, what is sent, where documents are kept and the estimated cost.
+Run `./install` once and again after every update, then `./start`, and open `http://127.0.0.1:8000`. On Windows, double-click `windows-install.cmd`, then `windows-start.cmd`. On Ubuntu 24.04, `./setup-ubuntu` installs the missing programs and the tool. Without a Claude key, documents are read locally with OCR and nothing is sent anywhere. With `ANTHROPIC_API_KEY` set in `.env`, page images go to the Claude API, where Anthropic keeps them for 30 days. The Settings page shows whether a key is present, what is sent, where documents are kept and the estimated cost.
 
 ## Structure
 

@@ -47,7 +47,8 @@ jobs:
           $env:Path = $env:CLEAN
           . tools\windows\env.ps1
           Invoke-Checked php.exe @('runtime\composer.phar', 'install', '--no-interaction', '--quiet')
-          Invoke-Checked php.exe @('vendor\phpunit\phpunit\phpunit')
+          # gd only makes the pretend pictures of one test.
+          Invoke-Checked php.exe @('-d', 'extension=gd', 'vendor\phpunit\phpunit\phpunit')
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: result, path: shots }

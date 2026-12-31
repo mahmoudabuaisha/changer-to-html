@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# For a new Ubuntu 24.04, also inside Windows (WSL2): installs the programs the tool needs, then the tool itself.
+# For a new Ubuntu 24.04: installs the programs the tool needs, then the tool itself.
 set -euo pipefail
 cd "$(dirname "$0")"
 SUDO=; [ "$(id -u)" = 0 ] || SUDO=sudo
