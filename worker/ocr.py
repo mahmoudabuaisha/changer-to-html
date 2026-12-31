@@ -59,8 +59,8 @@ def _words_to_logical(words, rtl):
     return ' '.join(out)
 
 
-def tesseract(img):
-    d = pytesseract.image_to_data(img, lang='ara+eng', config='--psm 7', output_type=pytesseract.Output.DICT)
+def tesseract(img, mode=7):
+    d = pytesseract.image_to_data(img, lang='ara+eng', config=f'--psm {mode}', output_type=pytesseract.Output.DICT)
     words = [(clean(t), d['left'][i], float(d['conf'][i])) for i, t in enumerate(d['text']) if t.strip()]
     words = [w for w in words if w[0]]
     if not words:
@@ -129,6 +129,9 @@ def read(img, line_img):
     def general(a, b):
         text, conf, boxes, visual = tesseract(a)
         line = paddle(b)
+        if not text and line[0]:
+            # Tesseract sometimes gives up on a clear line, more often on Windows. Its simpler mode then reads it.
+            text, conf, boxes, visual = tesseract(a, 13)
         alone = paddle_words(a, boxes) if len(boxes) > 1 and key(text) != key(line[0]) else line
         return {'tesseract': (text, conf), 'paddle': line, 'paddle_words': alone}, visual
 
