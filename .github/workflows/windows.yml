@@ -37,6 +37,19 @@ jobs:
           Get-Content storage\logs\laravel.log -Tail 20 -ErrorAction SilentlyContinue
           "invoice $a, pages $b, checks $c"
           exit ($a + $b + $c)
+      - name: Open it with an older version, which must update itself
+        shell: powershell
+        run: |
+          $git = Split-Path (Get-Command git.exe).Source
+          $env:Path = "$env:CLEAN;$git"
+          $new = git rev-parse HEAD
+          git checkout --quiet -B main HEAD~1
+          $p = Start-Process cmd '/c windows-start.cmd' -PassThru -NoNewWindow
+          for ($i = 0; $i -lt 240; $i++) { try { Invoke-WebRequest http://127.0.0.1:8000/api/settings -UseBasicParsing -TimeoutSec 3 | Out-Null; break } catch { Start-Sleep 1 } }
+          taskkill /T /F /PID $p.Id | Out-Null
+          $now = git rev-parse HEAD
+          "wanted $new, now $now, installed $(Get-Content runtime\installed.txt), started after $i s"
+          if ($now -ne $new -or (Get-Content runtime\installed.txt) -ne $new -or $i -ge 240) { exit 1 }
       - name: Tests
         if: always()
         shell: powershell
