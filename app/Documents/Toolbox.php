@@ -27,7 +27,8 @@ class Toolbox
     private function run(array $command, ?string $input): string
     {
         // The API key must not reach helper processes.
-        $process = Process::timeout(240)->env(['OMP_THREAD_LIMIT' => '1', 'ANTHROPIC_API_KEY' => false]);
+        // Without PYTHONUTF8, Python on Windows writes and reads Arabic in an old code page.
+        $process = Process::timeout(240)->env(['OMP_THREAD_LIMIT' => '1', 'PYTHONUTF8' => '1', 'ANTHROPIC_API_KEY' => false]);
         $result = ($input === null ? $process : $process->input($input))->run($command);
         if ($result->failed()) {
             foreach (self::KNOWN as $code) {

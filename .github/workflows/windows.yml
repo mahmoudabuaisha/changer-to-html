@@ -1,0 +1,53 @@
+# Installs and drives the tool on a real Windows, with the made-up samples only.
+name: Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [windows-*.cmd, tools/windows/**, .github/workflows/windows.yml, worker/requirements.txt, composer.lock, package-lock.json]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      # Only what a new Windows has, so programs of the test machine cannot hide a missing step.
+      CLEAN: C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install
+        shell: cmd
+        run: |
+          set "PATH=%CLEAN%"
+          call windows-install.cmd
+      - name: Install again, as after an update
+        shell: cmd
+        run: |
+          set "PATH=%CLEAN%"
+          call windows-install.cmd
+      - name: Use it in a browser
+        shell: powershell
+        run: |
+          $env:Path = $env:CLEAN
+          $p = Start-Process cmd '/c windows-start.cmd' -PassThru -NoNewWindow
+          Start-Sleep 12
+          New-Item -ItemType Directory shots | Out-Null
+          runtime\node\node.exe tests\e2e\invoice.mjs http://127.0.0.1:8000 shots; $a = $LASTEXITCODE
+          runtime\node\node.exe tests\e2e\pages.mjs http://127.0.0.1:8000; $b = $LASTEXITCODE
+          runtime\node\node.exe tests\e2e\checks.mjs http://127.0.0.1:8000; $c = $LASTEXITCODE
+          taskkill /T /F /PID $p.Id | Out-Null
+          Get-Content storage\logs\laravel.log -Tail 20 -ErrorAction SilentlyContinue
+          "invoice $a, pages $b, checks $c"
+          exit ($a + $b + $c)
+      - name: Tests
+        if: always()
+        shell: powershell
+        run: |
+          $env:Path = $env:CLEAN
+          . tools\windows\env.ps1
+          Invoke-Checked php.exe @('runtime\composer.phar', 'install', '--no-interaction', '--quiet')
+          Invoke-Checked php.exe @('vendor\phpunit\phpunit\phpunit')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: result, path: shots }

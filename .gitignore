@@ -31,3 +31,4 @@ worker/models
 __pycache__
 /test-results
 /database/*.sqlite*
+/runtime
