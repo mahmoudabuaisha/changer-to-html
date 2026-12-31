@@ -7,12 +7,12 @@ missing=()
 for c in php composer node npm python3 tesseract curl; do command -v "$c" >/dev/null || missing+=("$c"); done
 if [ ${#missing[@]} -gt 0 ]; then
   echo "Missing: ${missing[*]}"
-  echo "Ubuntu/Debian: sudo apt install php8.3-cli php8.3-sqlite3 php8.3-mbstring php8.3-xml php8.3-curl composer nodejs npm python3-venv tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng curl"
+  echo "Ubuntu 24.04: run ./setup-ubuntu, which installs them and then the tool"
   echo "macOS: brew install php composer node python tesseract tesseract-lang"
   exit 1
 fi
 for l in ara eng; do tesseract --list-langs 2>&1 | grep -qx "$l" || { echo "Tesseract has no '$l' language. Install tesseract-ocr-$l (macOS: tesseract-lang)."; exit 1; }; done
-node -e 'const [a,b]=process.versions.node.split(".").map(Number);if(a<22||(a===22&&b<18)){console.error("Node 22.18 or newer is needed.");process.exit(1)}'
+node -e 'const [a,b]=process.versions.node.split(".").map(Number);if(a<22||(a===22&&b<18)){console.error("Node 22.18 or newer is needed. On Ubuntu 24.04 run ./setup-ubuntu");process.exit(1)}'
 
 composer install --no-interaction --no-dev --optimize-autoloader
 npm ci

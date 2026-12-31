@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# For a new Ubuntu 24.04, also inside Windows (WSL2): installs the programs the tool needs, then the tool itself.
+set -euo pipefail
+cd "$(dirname "$0")"
+SUDO=; [ "$(id -u)" = 0 ] || SUDO=sudo
+export DEBIAN_FRONTEND=noninteractive
+
+$SUDO apt-get update
+$SUDO apt-get install -y php8.3-cli php8.3-sqlite3 php8.3-mbstring php8.3-xml php8.3-curl php8.3-zip composer unzip python3-venv \
+  tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng curl ca-certificates gnupg
+
+# Ubuntu's own Node is too old, so it comes from NodeSource, the packager the Node project points to.
+if ! node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=18)?0:1)' 2>/dev/null; then
+  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource.gpg.key | $SUDO gpg --dearmor --yes -o /usr/share/keyrings/nodesource.gpg
+  echo "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" | $SUDO tee /etc/apt/sources.list.d/nodesource.list >/dev/null
+  $SUDO apt-get update
+  $SUDO apt-get install -y nodejs
+fi
+
+./install
+# System libraries for the browser that makes the PDF files.
+$SUDO "$(command -v node)" node_modules/playwright/cli.js install-deps chromium
+echo "Ready. Run ./start"
