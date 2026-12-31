@@ -2,6 +2,7 @@
 
 Both return text in logical order. Agreement between them is what makes a reading trustworthy.
 """
+import functools
 import os
 import pathlib
 import re
@@ -57,6 +58,12 @@ def _words_to_logical(words, rtl):
             run.insert(0, t)
     flush()
     return ' '.join(out)
+
+
+@functools.cache
+def _dictionary():
+    file = MODELS / 'ara.words'
+    return frozenset(file.read_text('utf-8').splitlines()) if file.is_file() else frozenset()
 
 
 def tesseract(img, mode=7):
@@ -130,8 +137,10 @@ def read(img, line_img):
         text, conf, boxes, visual = tesseract(a)
         line = paddle(b)
         if not text and line[0]:
-            # Tesseract sometimes gives up on a clear line, more often on Windows. Its simpler mode then reads it.
+            # Tesseract sometimes gives up on a clear line, more often on Windows. Its simpler mode then reads it, but
+            # makes the same mistakes as the other engine. So it may only confirm real Arabic words which that one read too.
             text, conf, boxes, visual = tesseract(a, 13)
+            text = ' '.join(w for w in text.split() if w in _dictionary() and w in line[0].split())
         alone = paddle_words(a, boxes) if len(boxes) > 1 and key(text) != key(line[0]) else line
         return {'tesseract': (text, conf), 'paddle': line, 'paddle_words': alone}, visual
 
@@ -159,7 +168,9 @@ def read(img, line_img):
         if between:
             readings, visual = general(*between)
             if _colon(between[0][:, :, 0]):
-                readings = {e: (r[0].rstrip(' :') + ':' if r[0] else '', r[1]) for e, r in readings.items()}
+                # Not after a reading that lacks the last words: "Invoice:" for "Invoice number:".
+                most = max(len(r[0].split()) for r in readings.values())
+                readings = {e: (r[0].rstrip(' :') + ':' if r[0] and len(r[0].split()) == most else r[0], r[1]) for e, r in readings.items()}
             if any(r[0] for r in readings.values()):
                 parts.append((readings, visual))
         if text is not None:

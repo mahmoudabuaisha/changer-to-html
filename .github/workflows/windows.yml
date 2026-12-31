@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [windows-*.cmd, tools/windows/**, .github/workflows/windows.yml, worker/requirements.txt, composer.lock, package-lock.json]
+    paths: [windows-*.cmd, tools/windows/**, .github/workflows/windows.yml, "worker/**", composer.lock, package-lock.json]
 permissions:
   contents: read
 jobs:
