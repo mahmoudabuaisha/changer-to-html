@@ -5,7 +5,7 @@ $Languages = @{ ara = 'e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2
 function Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Get-Download([string]$Url, [string]$To, [string]$Hash) {
     Invoke-Checked "$env:SystemRoot\System32\curl.exe" @('-fL', '--retry', '3', '--silent', '--show-error', '-o', $To, $Url)
-    if ($Hash -and (Get-FileHash $To -Algorithm SHA256).Hash -ne $Hash) { Remove-Item $To; throw "The download from $Url is damaged. Run windows-install.cmd again." }
+    if ($Hash -and (Get-FileHash $To -Algorithm SHA256).Hash -ne $Hash) { Remove-Item $To; throw "The download from $Url is damaged. Open windows-start.cmd again." }
 }
 function Expand-Zip([string]$Zip, [string]$To) {
     New-Item -ItemType Directory -Force $To | Out-Null
@@ -35,7 +35,7 @@ try {
         Get-Download 'https://github.com/tesseract-ocr/tesseract/releases/download/5.5.0/tesseract-ocr-w64-setup-5.5.0.20241111.exe' "$Runtime\tesseract.exe" $TesseractHash
         Install-Program "$Runtime\tesseract.exe" '/S'
         . "$PSScriptRoot\env.ps1"
-        if (-not $Tesseract) { throw 'Tesseract was not installed. Run windows-install.cmd again and allow it.' }
+        if (-not $Tesseract) { throw 'Tesseract was not installed. Open windows-start.cmd again and allow it.' }
     }
     foreach ($l in $Languages.Keys) {
         if (-not (Test-Path "$Runtime\tessdata\$l.traineddata")) { Get-Download "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/$l.traineddata" "$Runtime\tessdata\$l.traineddata" $Languages[$l] }
@@ -100,7 +100,20 @@ try {
     if (-not (Select-String -Path .env -Pattern '^APP_KEY=base64' -Quiet)) { Invoke-Checked php.exe @('artisan', 'key:generate', '--force') }
     if (-not (Test-Path database\database.sqlite)) { New-Item -ItemType File database\database.sqlite | Out-Null }
     Invoke-Checked php.exe @('artisan', 'migrate', '--force')
-    Write-Host "`nReady. Open windows-start.cmd" -ForegroundColor Green
+
+    # One icon on the desktop. It is made only once, so it stays away if the user removes it.
+    if (-not (Test-Path "$Runtime\shortcut.txt")) {
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$Runtime\tool.lnk")
+        $link.TargetPath = "$Root\windows-start.cmd"
+        $link.WorkingDirectory = $Root
+        $link.IconLocation = "$Root\tools\windows\app.ico"
+        $link.Save()
+        # The Arabic name, spelled by code because this file holds only ASCII.
+        $name = -join [char[]](0x645,0x639,0x64a,0x62f,0x20,0x628,0x646,0x627,0x621,0x20,0x627,0x644,0x645,0x633,0x62a,0x646,0x62f,0x627,0x62a)
+        Move-Item -Force "$Runtime\tool.lnk" (Join-Path ([Environment]::GetFolderPath('Desktop')) "$name.lnk")
+        Set-Content "$Runtime\shortcut.txt" 'made'
+    }
+    Write-Host "`nReady." -ForegroundColor Green
 } catch {
     Write-Host "`nNot finished: $($_.Exception.Message)" -ForegroundColor Red
     exit 1

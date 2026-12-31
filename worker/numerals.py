@@ -135,6 +135,8 @@ def find(gray):
 
 def _split(gray, spans, i, last):
     """Two numbers with a clear space between them."""
+    if i == last:
+        return []
     gaps = [spans[k + 1][0] - spans[k][1] for k in range(i, last)]
     at = i + int(np.argmax(gaps))
     halves = [(i, at), (at + 1, last)]

@@ -19,9 +19,9 @@
 
 ### على Windows
 
-افتح مجلد المشروع، وانقر مرتين على `windows-install.cmd`. يثبّت كل ما يلزم، وقد يطلب Windows إذنك لتثبيت Tesseract. بعدها انقر مرتين على `windows-start.cmd`، فتُفتح الأداة في المتصفح. لإيقافها أغلق النافذة السوداء.
+انقر مرتين على `windows-start.cmd`. هذا الملف وحده يكفي: يثبّت كل ما يلزم في المرة الأولى، ويضع أيقونة «معيد بناء المستندات» على سطح المكتب، ثم يفتح الأداة في المتصفح. قد يطلب Windows إذنك لتثبيت Tesseract.
 
-بعد كل تحديث للكود، شغّل `windows-install.cmd` مرة أخرى. ضع المشروع في مسار بحروف إنجليزية.
+بعدها استخدم الأيقونة. كل فتحة تنزّل آخر تحديث من GitHub إن وُجد. لإيقاف الأداة أغلق نافذتها من شريط المهام. ضع المشروع في مسار بحروف إنجليزية.
 
 ### على Ubuntu 24.04
 
@@ -118,7 +118,7 @@ See the [plan](docs/PLAN.md), the [decisions](docs/DECISIONS.md) and the [measur
 
 You need PHP 8.3, Composer, Node 22.18 or later, Python 3, and Tesseract with Arabic. The install command names anything that is missing.
 
-Run `./install` once and again after every update, then `./start`, and open `http://127.0.0.1:8000`. On Windows, double-click `windows-install.cmd`, then `windows-start.cmd`. On Ubuntu 24.04, `./setup-ubuntu` installs the missing programs and the tool. Without a Claude key, documents are read locally with OCR and nothing is sent anywhere. With `ANTHROPIC_API_KEY` set in `.env`, page images go to the Claude API, where Anthropic keeps them for 30 days. The Settings page shows whether a key is present, what is sent, where documents are kept and the estimated cost.
+Run `./install` once and again after every update, then `./start`, and open `http://127.0.0.1:8000`. On Windows, double-click `windows-start.cmd`. It installs and updates what is needed, puts an icon on the desktop and opens the tool. On Ubuntu 24.04, `./setup-ubuntu` installs the missing programs and the tool. Without a Claude key, documents are read locally with OCR and nothing is sent anywhere. With `ANTHROPIC_API_KEY` set in `.env`, page images go to the Claude API, where Anthropic keeps them for 30 days. The Settings page shows whether a key is present, what is sent, where documents are kept and the estimated cost.
 
 ## Structure
 

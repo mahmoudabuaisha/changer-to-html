@@ -137,8 +137,9 @@ def find_tables(p, hm, vm):
         hs, vs = solid(hs, 1, 2, w), solid(vs, 0, 3, h)
         if len(hs) < 2 or len(vs) < 2:
             continue
-        ys = merge([y + c[1] + c[3] / 2 for c in hs], p.px(1))
-        xs = merge([x + c[0] + c[2] / 2 for c in vs], p.px(1))
+        # Two lines closer than 2 mm are one border, seen double in a slanted or blurred picture.
+        ys = merge([y + c[1] + c[3] / 2 for c in hs], p.px(2))
+        xs = merge([x + c[0] + c[2] / 2 for c in vs], p.px(2))
         if len(ys) < 2 or len(xs) < 2:
             continue
         # The typical line, because one beside a dark header picks up some of its colour.
@@ -426,7 +427,10 @@ def run(src, out, size=None, pdf=None, mode=None):
                 x0, x1, y0, y1 = t['xs'][c], t['xs'][c + 1], t['ys'][r], t['ys'][r + 1]
                 m = p.px(.45)
                 box = (int(x0 + m), int(y0 + m), int(x1 - x0 - 2 * m), int(y1 - y0 - 2 * m))
-                roi = p.img[box[1]:box[1] + box[3], box[0]:box[0] + box[2]].astype(np.int16)
+                roi = p.img[box[1]:box[1] + max(0, box[3]), box[0]:box[0] + max(0, box[2])].astype(np.int16)
+                if not roi.size:  # too narrow to hold anything
+                    t['cells'].append({'r': r, 'c': c, 'fill': None})
+                    continue
                 edge = np.concatenate([roi[:3].reshape(-1, 3), roi[-3:].reshape(-1, 3)])
                 bg = np.median(edge, axis=0)
                 d = np.abs(roi - bg).max(2)

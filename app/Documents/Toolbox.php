@@ -36,9 +36,20 @@ class Toolbox
                     throw new PipelineException($code);
                 }
             }
-            throw new PipelineException('helper_failed');
+            throw new PipelineException('helper_failed:'.self::place($result->errorOutput()));
         }
 
         return $result->output();
+    }
+
+    /** Where a helper stopped, such as "analyze.py:433 IndexError". Never its message, which could carry document text. */
+    private static function place(string $trace): string
+    {
+        preg_match_all('/(?:worker|tools)[\\\\\/](\w+\.(?:py|mjs))(?:", line |:)(\d+)/', $trace, $at, PREG_SET_ORDER);
+        preg_match_all('/^(?:\w+\.)*(\w*(?:Error|Exception|Exit|Interrupt))\b/m', $trace, $type);
+        // Python names the innermost place last, Node first.
+        $here = str_contains($trace, 'Traceback') ? end($at) : reset($at);
+
+        return trim(($here ? "$here[1]:$here[2]" : '').' '.(end($type[1]) ?: ''));
     }
 }

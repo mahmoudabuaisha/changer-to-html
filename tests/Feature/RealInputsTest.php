@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Documents\DocumentAnalyzer;
+use App\Documents\PipelineException;
+use App\Documents\Toolbox;
 use App\Models\Document;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -197,5 +199,30 @@ class RealInputsTest extends TestCase
         $this->assertSame('ok', collect($this->tokens($page))->firstWhere('text', 'Digital')['evidence']['review']);
         $this->assertLessThanOrEqual(3, $page['selfCheck']['rounds']);
         $this->assertSame(2, $analyzer->comparisons);
+    }
+
+    public function test_a_picture_of_only_part_of_a_page_is_converted(): void
+    {
+        // Cut through the table and saved small, as chat apps do. Its slanted borders are seen double.
+        $file = tempnam(sys_get_temp_dir(), 'part').'.jpg';
+        $code = 'import sys,cv2;i=cv2.imread(sys.argv[1]);h,w=i.shape[:2];i=i[int(h*.25):int(h*.33)];f=1280/w;cv2.imwrite(sys.argv[2],cv2.resize(i,None,fx=f,fy=f,interpolation=cv2.INTER_AREA),[1,60])';
+        Process::run([config('documents.python'), '-c', $code, base_path('samples/images/digits-ar.png'), $file])->throw();
+        $id = $this->post('/api/documents', ['file' => new UploadedFile($file, 'part.jpg', null, null, true)])->assertCreated()->json('id');
+        $this->getJson("/api/documents/$id")->assertJson(['status' => 'ready']);
+    }
+
+    public function test_a_stopped_helper_names_the_place_but_not_the_content(): void
+    {
+        config(['documents.python' => PHP_BINARY]);
+        $script = 'fwrite(STDERR, "Traceback (most recent call last):\n  File \"C:\\\\x\\\\worker\\\\analyze.py\", line 433, in run\nIndexError: secret name\n"); exit(1);';
+        file_put_contents($file = base_path('worker/broken_test.php'), "<?php $script");
+        try {
+            app(Toolbox::class)->python('broken_test.php', []);
+            $this->fail('It should have stopped');
+        } catch (PipelineException $e) {
+            $this->assertSame('helper_failed:analyze.py:433 IndexError', $e->getMessage());
+        } finally {
+            unlink($file);
+        }
     }
 }

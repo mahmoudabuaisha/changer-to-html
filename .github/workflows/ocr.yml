@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: .\windows-install.cmd
+      - run: powershell -ExecutionPolicy Bypass -File tools\windows\install.ps1
         shell: cmd
       - shell: powershell
         run: |

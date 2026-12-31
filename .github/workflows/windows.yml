@@ -16,22 +16,19 @@ jobs:
       CLEAN: C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0
     steps:
       - uses: actions/checkout@v4
-      - name: Install
-        shell: cmd
-        run: |
-          set "PATH=%CLEAN%"
-          call windows-install.cmd
-      - name: Install again, as after an update
-        shell: cmd
-        run: |
-          set "PATH=%CLEAN%"
-          call windows-install.cmd
-      - name: Use it in a browser
+        with: { fetch-depth: 2 }
+      - name: Open the one file, which installs everything, and use it in a browser
         shell: powershell
         run: |
           $env:Path = $env:CLEAN
           $p = Start-Process cmd '/c windows-start.cmd' -PassThru -NoNewWindow
-          Start-Sleep 12
+          function Wait-Tool([int]$Seconds) { for ($i = 0; $i -lt $Seconds; $i++) { try { Invoke-WebRequest http://127.0.0.1:8000/api/settings -UseBasicParsing -TimeoutSec 3 | Out-Null; return } catch { Start-Sleep 1 } }; throw 'The tool did not start' }
+          Wait-Tool 600
+          Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | ForEach-Object { $l = (New-Object -ComObject WScript.Shell).CreateShortcut($_.FullName); "icon: $($_.Name.Length) letters -> $($l.TargetPath)" }
+          # The second start must not install again.
+          taskkill /T /F /PID $p.Id | Out-Null; Start-Sleep 2
+          $p = Start-Process cmd '/c windows-start.cmd' -PassThru -NoNewWindow
+          Wait-Tool 25
           New-Item -ItemType Directory shots | Out-Null
           runtime\node\node.exe tests\e2e\invoice.mjs http://127.0.0.1:8000 shots; $a = $LASTEXITCODE
           runtime\node\node.exe tests\e2e\pages.mjs http://127.0.0.1:8000; $b = $LASTEXITCODE
