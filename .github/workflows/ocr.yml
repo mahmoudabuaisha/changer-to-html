@@ -1,0 +1,26 @@
+# Prints how well each reading engine does on Windows. Started by hand, or when this file changes.
+name: Windows reading
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/ocr.yml]
+permissions:
+  contents: read
+jobs:
+  reading:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: .\windows-install.cmd
+        shell: cmd
+      - shell: powershell
+        run: |
+          . tools\windows\env.ps1
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          cmd /c "tesseract --version 2>&1"
+          cmd /c "tesseract --list-langs 2>&1"
+          Get-ChildItem worker\models, $Tesseract\*.exe | Format-Table Name, Length
+          worker\.venv\Scripts\python.exe -c "import cv2,onnxruntime,numpy,PIL;print(cv2.__version__,onnxruntime.__version__,numpy.__version__,PIL.__version__)"
+          worker\.venv\Scripts\python.exe worker\compare_ocr.py invoice-ar invoice-en digits-ar
