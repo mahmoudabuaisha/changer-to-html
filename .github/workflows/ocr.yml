@@ -1,10 +1,10 @@
-# Prints how well each reading engine does on Windows. Started by hand, or when this file changes.
+# Prints how well each reading engine does on Windows. Started by hand, or when the reading code changes.
 name: Windows reading
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/ocr.yml]
+    paths: [.github/workflows/ocr.yml, worker/ocr.py]
 permissions:
   contents: read
 jobs:
