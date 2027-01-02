@@ -85,11 +85,14 @@ def main(name, pdf, model_path, out=None, number=1):
             half = line['widthMm'] / 2
             at_right = (body['align'] in ('start', 'justify')) == (body['direction'] == 'rtl')
             mid = bx['x'] + bx['w'] / 2 if body['align'] == 'center' else bx['x'] + bx['w'] - pr - half if at_right else bx['x'] + pl + half
-            lines.append((''.join(t['text'] + (' ' if t['spaceAfter'] else '') for t in line['tokens']), mid, bx['y'] + line['baselineMm'] - 1, {t['evidence']['review'] for t in line['tokens']}, line['tokens']))
+            lines.append((''.join(t['text'] + (' ' if t['spaceAfter'] else '') for t in line['tokens']), mid, bx['y'] + line['baselineMm'] - 1, {t['evidence']['review'] for t in line['tokens']}, line['tokens'], body['style']['fontWeight'] >= 600))
     err = n = silent = flagged = 0
+    heavy = []
     for l in truth['lines']:
         hit = [m for m in lines if l['x'] - 1 <= m[1] <= l['x'] + l['w'] + 1 and l['y'] <= m[2] <= l['y'] + l['h']]
-        got = hit[0] if hit else ('', 0, 0, {'doubtful'}, [])
+        got = hit[0] if hit else ('', 0, 0, {'doubtful'}, [], None)
+        if hit and got[5] != l['bold']:
+            heavy.append(('bold' if l['bold'] else 'regular') + ' ' + l['text'])
         w = ocr.key(l['text'])
         err += lev(w, ocr.key(got[0]))
         n += len(w)
@@ -103,6 +106,7 @@ def main(name, pdf, model_path, out=None, number=1):
     readers = {'pdfium': '\n'.join(p.get_textpage().get_text_range() for p in [doc[number]]), 'poppler': subprocess.run(['pdftotext', '-f', str(number + 1), '-l', str(number + 1), pdf, '-'], capture_output=True, text=True).stdout}
     copy = {r: sum((want & Counter(re.findall('[\u0620-\u064a\u064b-\u0652]+', norm(t)))).values()) for r, t in readers.items()}
     vals = [o[0] for o in off]
+    print(f"   weight wrong {len(heavy)}/{len(truth['lines'])}: {' | '.join(heavy)}")
     marks_found(truth.get('marks', []), model['pages'][number]['elements'])
     check = model['pages'][number]['selfCheck'] or {}
     print(f"{pathlib.Path(pdf).stem} p{number + 1} [{model['pages'][number]['sourceKind']}] self-check {check.get('score')} rounds {check.get('rounds')} best {check.get('bestRound')} left {[r['text'] for r in check.get('remaining', [])]}")

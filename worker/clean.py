@@ -104,12 +104,22 @@ def page_shape(q, shape):
     k2 = np.dot(np.cross(m1, m4), m3) / np.dot(np.cross(m2, m4), m3)
     k3 = np.dot(np.cross(m1, m4), m2) / np.dot(np.cross(m3, m4), m2)
     n2, n3 = k2 * m2 - m1, k3 * m3 - m1
+    long = max(h, w)
+
+    def seen_with(f):
+        a = (n2[0] ** 2 + n2[1] ** 2) / f ** 2 + n2[2] ** 2
+        b = (n3[0] ** 2 + n3[1] ** 2) / f ** 2 + n3[2] ** 2
+        return float(np.sqrt(b / a))
+
+    # The four corners also tell the lens, but corners that are a few pixels off tell it badly, and a wrong lens squeezes the
+    # page. So the plain measure and every usual phone lens have a say: a sheet that can be A4 is A4.
+    views = [ratio] + [seen_with(f * long) for f in (.6, .7, .8, 1, 1.3, 1.6)]
+    for r in (A4, 1 / A4):
+        if min(views) * .97 < r < max(views) * 1.03:
+            return r
     if abs(n2[2] * n3[2]) > 1e-9:
         f2 = -(n2[0] * n3[0] + n2[1] * n3[1]) / (n2[2] * n3[2])
-        if (.4 * max(h, w)) ** 2 < f2 < (12 * max(h, w)) ** 2:
-            a = (n2[0] ** 2 + n2[1] ** 2) / f2 + n2[2] ** 2
-            b = (n3[0] ** 2 + n3[1] ** 2) / f2 + n3[2] ** 2
-            ratio = float(np.sqrt(b / a))
+        ratio = seen_with(float(np.clip(np.sqrt(max(f2, 0)), .6 * long, 1.6 * long)))
     for r in (A4, 1 / A4):
         if abs(ratio / r - 1) < .09:
             return r

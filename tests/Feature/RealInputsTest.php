@@ -99,6 +99,13 @@ class RealInputsTest extends TestCase
         $this->assertStringContainsString('3', Process::run([config('documents.python'), '-c', 'import sys,pypdfium2;print(len(pypdfium2.PdfDocument(sys.argv[1])))', $pdf])->output());
     }
 
+    public function test_corners_that_fit_no_lens_do_not_squeeze_the_page(): void
+    {
+        $code = 'import sys;sys.path.insert(0,"worker");import numpy as np,clean;'
+            .'print(round(clean.page_shape(np.float32([[500,420],[2580,500],[2660,3580],[320,3500]]),(4032,3024)),3),round(clean.page_shape(np.float32([[1000,300],[2000,300],[2000,3300],[1000,3300]]),(4032,3024)),3))';
+        $this->assertSame('1.414 3.0', trim(Process::path(base_path())->run([config('documents.python'), '-c', $code])->output()));
+    }
+
     public function test_creased_paper_keeps_its_tables_and_gains_no_stains(): void
     {
         $page = $this->convert('creased-boxed.jpg')['model']['pages'][0];
@@ -113,6 +120,9 @@ class RealInputsTest extends TestCase
         }
         $this->assertNotContains('[؟]', $lines);
         $this->assertNoSilentErrors($page, 'boxed-ar');
+        // Spread ink is not bold type: only the name of the restaurant and the title are bold on this page.
+        $bold = array_filter($page['elements'], fn (array $e): bool => ($e['body']['style']['fontWeight'] ?? 400) >= 600);
+        $this->assertEqualsCanonicalizing(['مطعم السنديان', 'فاتورة مبيعات'], $this->lines(['elements' => $bold]));
     }
 
     public function test_a_photo_is_straightened_and_its_corners_can_be_changed(): void

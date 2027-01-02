@@ -952,126 +952,144 @@
    "x": 49.994,
    "y": 19.207,
    "w": 58.605,
-   "h": 7.938
+   "h": 7.938,
+   "bold": true
   },
   {
    "text": "17 Mill Lane, Norwich",
    "x": 49.994,
    "y": 27.409,
    "w": 33.995,
-   "h": 5.292
+   "h": 5.292,
+   "bold": false
   },
   {
    "text": "4 June 2026",
    "x": 23.999,
    "y": 50.258,
    "w": 21.977,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   },
   {
    "text": "Dr Imogen Hale",
    "x": 23.999,
    "y": 62.466,
    "w": 27.318,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   },
   {
    "text": "Coastal Studies Trust",
    "x": 23.999,
    "y": 68.676,
    "w": 36.777,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   },
   {
    "text": "Subject: Loan of the tidal charts",
    "x": 23.999,
    "y": 82.885,
    "w": 57.861,
-   "h": 5.821
+   "h": 5.821,
+   "bold": true
   },
   {
    "text": "Dear Dr Hale,",
    "x": 23.999,
    "y": 93.092,
    "w": 23.056,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   },
   {
    "text": "Thank you for your letter of 21 May. We are pleased to confirm that the archive will lend the",
    "x": 23.999,
    "y": 103.299,
    "w": 157.874,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   },
   {
    "text": "Trust its collection of tidal charts for the autumn exhibition. The collection holds 46 sheets,",
    "x": 23.999,
    "y": 109.509,
    "w": 157.448,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   },
   {
    "text": "and each one has been photographed and catalogued.",
    "x": 23.999,
    "y": 115.718,
    "w": 94.022,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   },
   {
    "text": "The charts will be ready for transport from 14 September. Please arrange insurance for the",
    "x": 23.999,
    "y": 125.925,
    "w": 156.828,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   },
   {
    "text": "full value of the loan, which our conservator has set at £12,400.00, and send us a copy of the",
    "x": 23.999,
    "y": 132.135,
    "w": 161.015,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   },
   {
    "text": "policy at least ten days before collection.",
    "x": 23.999,
    "y": 138.344,
    "w": 70.871,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   },
   {
    "text": "If you would like to inspect the sheets in advance, our reading room is open from Tuesday to",
    "x": 23.999,
    "y": 148.551,
    "w": 159.482,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   },
   {
    "text": "Friday.",
    "x": 23.999,
    "y": 154.761,
    "w": 11.563,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   },
   {
    "text": "Yours sincerely,",
    "x": 23.999,
    "y": 164.968,
    "w": 27.149,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   },
   {
    "text": "Rowan Finch",
    "x": 23.999,
    "y": 194.171,
    "w": 23.349,
-   "h": 5.821
+   "h": 5.821,
+   "bold": true
   },
   {
    "text": "Head of Collections",
    "x": 23.999,
    "y": 200.381,
    "w": 33.772,
-   "h": 5.821
+   "h": 5.821,
+   "bold": false
   }
  ],
  "marks": [

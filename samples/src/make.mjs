@@ -90,7 +90,7 @@ for (const [name, o] of Object.entries(docs).filter(([k]) => !only.length || onl
       const r = document.createRange(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); const q = r.getBoundingClientRect();
       words.push({ text: m[0], x: mm(q.x), y: mm(q.y), w: mm(q.width), h: mm(q.height) });
     }
-    const lines = [...document.querySelectorAll('.co,.co+div,h1,.meta p,td,th,.words,footer')].map((e) => { const r = e.getBoundingClientRect(); return { text: e.textContent.trim(), x: mm(r.x), y: mm(r.y), w: mm(r.width), h: mm(r.height) }; });
+    const lines = [...document.querySelectorAll('.co,.co+div,h1,.meta p,td,th,.words,footer')].map((e) => { const r = e.getBoundingClientRect(); return { text: e.textContent.trim(), x: mm(r.x), y: mm(r.y), w: mm(r.width), h: mm(r.height), bold: getComputedStyle(e).fontWeight >= 600 }; });
     return { words, lines };
   });
   fs.writeFileSync(path.join(root, `samples/truth/${name}.json`), JSON.stringify({ ...truth, findings: o.findings ?? [] }, null, 1));

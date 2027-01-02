@@ -85,18 +85,20 @@ for (const [name, html] of Object.entries(docs).filter(([k]) => !only.length || 
       for (let t; (t = w.nextNode());) {
         for (const m of t.data.matchAll(/\S+/g)) {
           const g = document.createRange(); g.setStart(t, m.index); g.setEnd(t, m.index + m[0].length);
+          const heavy = getComputedStyle(t.parentElement).fontWeight >= 600 ? m[0].length : -m[0].length;
           const q = g.getBoundingClientRect(), join = glued && m.index === 0;
           words.push({ text: m[0], ...box(q.left, q.top, q.right, q.bottom) });
           if (line && Math.abs((q.top + q.bottom) / 2 - (line.t + line.b) / 2) < (line.b - line.t) / 2) {
             line.text += (join ? '' : ' ') + m[0];
+            line.heavy += heavy;
             line.l = Math.min(line.l, q.left); line.r = Math.max(line.r, q.right); line.t = Math.min(line.t, q.top); line.b = Math.max(line.b, q.bottom);
-          } else lines.push(line = { text: m[0], l: q.left, t: q.top, r: q.right, b: q.bottom });
+          } else lines.push(line = { text: m[0], l: q.left, t: q.top, r: q.right, b: q.bottom, heavy });
         }
         glued = !/\s$/.test(t.data);
       }
     }
     const marks = [...document.querySelectorAll('[data-m]')].map((e) => { const r = e.getBoundingClientRect(); return { kind: e.dataset.m, ...box(r.left, r.top, r.right, r.bottom) }; });
-    return { words, lines: lines.map((l) => ({ text: l.text, ...box(l.l, l.t, l.r, l.b) })), marks, findings: [] };
+    return { words, lines: lines.map((l) => ({ text: l.text, ...box(l.l, l.t, l.r, l.b), bold: l.heavy > 0 })), marks, findings: [] };
   });
   fs.writeFileSync(path.join(root, `samples/truth/${name}.json`), JSON.stringify(truth, null, 1));
   await p.close();

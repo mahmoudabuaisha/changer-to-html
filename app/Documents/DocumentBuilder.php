@@ -45,7 +45,7 @@ final class DocumentBuilder
             if ($direction === 'ltr' && Words::hasArabic($text) && ! Words::hasLatin($text)) {
                 $dir = 'rtl';
             }
-            $lines[$s['id']] = ['id' => $s['id'], 'direction' => $dir, 'ink' => $s['ink'], 'coverage' => $s['coverage'], 'tokens' => $this->tokens($text, $dir, $s, $read, $analysis->source, $currency)];
+            $lines[$s['id']] = ['id' => $s['id'], 'direction' => $dir, 'ink' => $s['ink'], 'coverage' => $s['coverage'], 'row' => $s['cell'] === null ? null : "{$s['cell'][0]}-{$s['cell'][1]}", 'tokens' => $this->tokens($text, $dir, $s, $read, $analysis->source, $currency)];
         }
         $fit = $lines === [] ? ['family' => 'Cairo', 'lines' => []] : json_decode($this->tools->node('fit.mjs', ['lines' => array_values($lines)]), true, 64, JSON_THROW_ON_ERROR);
 
