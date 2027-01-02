@@ -99,7 +99,7 @@ def word(fonts, text, size):
     return np.asarray(img)
 
 
-def worn(a, r, n, size):
+def worn(a, r, n, size, ink=60):
     a = a.astype(np.float32)
     h, w = a.shape
     if r.random() < .5:
@@ -112,7 +112,7 @@ def worn(a, r, n, size):
     a = cv2.resize(a, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
     if r.random() < .6:
         a = cv2.GaussianBlur(a, (0, 0), r.uniform(.3, 1.1))
-    ys, xs = np.where(a > 60)
+    ys, xs = np.where(a > ink)
     if len(xs):
         a = a[max(0, ys.min() - 2):ys.max() + 3, max(0, xs.min() - 2):xs.max() + 3]
     a = a * r.uniform(.6, 1) + n.normal(0, r.uniform(0, 12), a.shape)

@@ -1,0 +1,121 @@
+"""Draws training pictures for the Arabic reader: words and short lines in many fonts, worn like scans and photos.
+
+Usage: make_data.py FONTS_DIR WORDS OUT.npz COUNT SEED [--only a,b | --without a,b]
+FONTS_DIR is a node_modules/@fontsource folder. WORDS is a list of Arabic words, one a line. No real document is used.
+"""
+import io
+import pathlib
+import random
+import sys
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'digits'))
+import make_data as digits  # noqa: E402
+
+HEIGHT = 48
+EAST = str.maketrans('0123456789', '٠١٢٣٤٥٦٧٨٩')
+# What business papers say most. Everything else comes from the general word list.
+COMMON = ('فاتورة ضريبية مبيعات رقم الفاتورة تاريخ التاريخ الإصدار الاستحقاق السادة العميل الزبون اسم هاتف الهاتف البريد الإلكتروني العنوان مشتغل مرخص البيان البند الصنف الوصف '
+          'الكمية العدد سعر السعر الوحدة المبلغ القيمة المجموع الفرعي الخصم الإضافة ضريبة الضريبة المضافة الإجمالي الاجمالي المستحق المدفوع الباقي الرصيد فقط لا غير شكرا لكم ملاحظات '
+          'التوقيع الختم شركة مؤسسة مركز مكتب محل مطعم شارع مدينة عرض طلب سند قبض صرف إيصال عقد اتفاقية الطرف الأول الثاني المادة بند على من في إلى عن مع هذا خلال يوم شهر سنة نقدا شيك تحويل بنك حساب').split()
+UNITS = 'واحد اثنان ثلاثة أربعة خمسة ستة سبعة ثمانية تسعة عشرة عشر عشرون ثلاثون أربعون خمسون ستون سبعون ثمانون تسعون مئة مئتان ثلاثمئة أربعمئة خمسمئة ستمئة سبعمئة ثمانمئة تسعمئة ألف ألفان آلاف مليون'.split()
+MONEY = 'دينار دينارا دنانير شيكل شيكلا شواكل دولار دولارا ريال ريالا درهم درهما جنيه جنيها فلس فلسا أغورة هللة قرش قرشا سنت سنتا'.split()
+
+
+def arabic(r, words):
+    k = r.random()
+    w = r.choice(words) if k < .68 else r.choice(COMMON) if k < .84 else r.choice(['', 'و']) + r.choice(UNITS) if k < .95 else r.choice(MONEY)
+    k = r.random()
+    return w + (r.choice([':', ':', '،', '.', '.', '؛']) if k < .14 else '') if k < .97 else f'({w})'
+
+
+def value(r):
+    d = lambda n: ''.join(r.choice('0123456789') for _ in range(n))
+    k = r.random()
+    if k < .4:
+        whole = str(r.randint(1, 10 ** r.randint(1, 6)))
+        s = (f'{int(whole):,}' if r.random() < .7 else whole) + '.' + r.choice(['00', d(2), d(3)])
+    elif k < .6:
+        s = r.choice(['/', '-', '/']).join(r.choice([(d(2), d(2), '20' + d(2)), ('20' + d(2), d(2), d(2))]))
+    elif k < .7:
+        s = r.choice(['%' + d(2), d(2) + '%', d(1) + '%'])
+    elif k < .8:
+        s = r.choice(['INV', 'PO', 'RC', 'A', 'BD', 'NF']) + '-' + d(r.randint(2, 5))
+    else:
+        s = d(r.randint(1, 7))
+    return s.translate(EAST).replace('%', '٪').replace(',', '٬').replace('.', '٫') if r.random() < .12 and '-' not in s else s
+
+
+def parts(r, words):
+    """Pieces of one line from left to right, each with what it says from left to right."""
+    k = r.random()
+    if k < .14:
+        n = r.randint(1, 4)
+        return [(w, w, False) for w in (r.choice([digits.latin(r), digits.latin(r), value(r)]) for _ in range(n))]
+    line = [arabic(r, words) for _ in range(r.choice([1, 1, 1, 2, 2, 3, 3, 4, 5]))]
+    if r.random() < .22:
+        line.insert(r.randint(0, len(line)), value(r) if r.random() < .8 else digits.latin(r))
+    out = []
+    for w in reversed(line):
+        rtl = any('\u0620' <= c <= '\u064a' for c in w)
+        seen = w[::-1].translate(str.maketrans('()', ')(')) if rtl else w
+        drawn = w
+        if rtl and r.random() < .03 and len(w) > 4:  # a stretched word says the same
+            at = next((i for i in range(1, len(w) - 1) if w[i - 1] in 'بتثجحخسشصضطظعغفقكلمنهي' and w[i] in 'بتثجحخسشصضطظعغفقكلمنهيراد'), None)
+            drawn = w[:at] + 'ـ' * r.randint(1, 4) + w[at:] if at else w
+        out.append((drawn, seen, rtl))
+    return out
+
+
+def draw(pair, line, size, gap):
+    made = []
+    for text, _, rtl in line:
+        font = next((f for f, have in (pair if rtl else pair[::-1]) if all(ord(c) in have for c in text)), None)
+        if font is None:
+            return None
+        made.append((text, font, rtl, font.getlength(text, direction='rtl' if rtl else 'ltr')))
+    img = Image.new('L', (int(sum(m[3] for m in made) + gap * len(made)) + size * 2, size * 4), 0)
+    g, x = ImageDraw.Draw(img), size
+    for text, font, rtl, w in made:
+        g.text((x, size * 2.5), text, font=font, fill=255, anchor='ls', direction='rtl' if rtl else 'ltr')
+        x += w + gap
+    return np.asarray(img)
+
+
+def framed(g, r):
+    """Cut and scaled as worker/ocr.py hands a line or a word to the reader."""
+    ys, xs = np.where(255 - g.astype(int) > .3 * (255 - int(g.min())))
+    if len(xs) < 20:
+        return None
+    g = g[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    k = 60 / g.shape[0] if r.random() < .7 else r.uniform(34, 60) / g.shape[0]
+    g = cv2.resize(g, None, fx=k, fy=k, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
+    g = cv2.copyMakeBorder(g, r.randint(2, 12), r.randint(2, 12), r.randint(3, 14), r.randint(3, 14), cv2.BORDER_CONSTANT, value=255)
+    return cv2.resize(g, (max(16, round(g.shape[1] * HEIGHT / g.shape[0])), HEIGHT), interpolation=cv2.INTER_AREA)
+
+
+def main(folder, words, out, count, seed, flag='', names=''):
+    r, n = random.Random(int(seed)), np.random.default_rng(int(seed))
+    names = set(names.split(',')) if names else set()
+    fonts = digits.load(folder, names if flag == '--only' else set(), names if flag == '--without' else set())
+    words = [w for w in pathlib.Path(words).read_text('utf-8').split() if 1 < len(w) < 14 and all('\u0621' <= c <= '\u064a' for c in w)]
+    flat, widths, labels = [], [], []
+    while len(widths) < int(count):
+        size, line = r.randint(28, 60), parts(r, words)
+        pair = [(ImageFont.truetype(io.BytesIO(b), size, layout_engine=ImageFont.Layout.RAQM), have) for b, have in r.choice(fonts)]
+        img = draw(pair, line, size, size * r.uniform(.2, .42))
+        g = None if img is None else framed(digits.worn(img, r, n, size, 12), r)
+        label = ' '.join(s for _, s, _ in line)
+        if g is None or g.shape[1] > 560 or g.shape[1] < 5 * len(label):
+            continue
+        flat.append(g.ravel())
+        widths.append(g.shape[1])
+        labels.append(label)
+    np.savez_compressed(out, flat=np.concatenate(flat), widths=np.array(widths), labels=np.array(labels))
+
+
+if __name__ == '__main__':
+    main(*sys.argv[1:])
