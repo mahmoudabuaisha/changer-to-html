@@ -99,6 +99,14 @@ class RealInputsTest extends TestCase
         $this->assertStringContainsString('3', Process::run([config('documents.python'), '-c', 'import sys,pypdfium2;print(len(pypdfium2.PdfDocument(sys.argv[1])))', $pdf])->output());
     }
 
+    public function test_letters_written_on_top_of_each_other_are_read(): void
+    {
+        $lines = $this->lines($this->convert('faint-mixed.jpg')['model']['pages'][0]);
+        $this->assertContains('المجموع Subtotal', $lines);
+        $this->assertContains('المجموع Total', $lines);
+        $this->assertContains('شكرا لكم Thank you', $lines);
+    }
+
     public function test_corners_that_fit_no_lens_do_not_squeeze_the_page(): void
     {
         $code = 'import sys;sys.path.insert(0,"worker");import numpy as np,clean;'

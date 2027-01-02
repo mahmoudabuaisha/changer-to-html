@@ -19,9 +19,9 @@ import numerals
 # Tesseract runs once per line, several at a time. Its own threads only get in each other's way.
 os.environ.setdefault('OMP_THREAD_LIMIT', '1')
 MODELS = pathlib.Path(os.environ.get('OCR_MODELS', pathlib.Path(__file__).parent / 'models'))
+TRAINED = pathlib.Path(__file__).parent / 'arabic.onnx'
 MARKS = re.compile('[\u200e\u200f\u202a-\u202e\u2066-\u2069]')
 ARABIC = re.compile('[\u0620-\u064a\ufb50-\ufeff]')
-_rec = None
 
 
 def clean(text):
@@ -90,25 +90,46 @@ def paddle_words(img, boxes):
     return _words_to_logical(words, any(ARABIC.search(w[0]) for w in words)), min(conf)
 
 
+@functools.cache
+def _reader(file):
+    import onnxruntime as ort
+    ort.set_default_logger_severity(3)
+    return ort.InferenceSession(str(file), providers=['CPUExecutionProvider'])
+
+
+@functools.cache
+def _chars():
+    return [''] + yaml.safe_load((MODELS / 'rec.yml').read_text('utf-8'))['PostProcess']['character_dict'] + [' ']
+
+
 def paddle(img):
-    """The model writes characters as they appear from left to right; get_display turns that into logical order."""
-    global _rec
-    if _rec is None:
-        import onnxruntime as ort
-        ort.set_default_logger_severity(3)
-        chars = yaml.safe_load((MODELS / 'rec.yml').read_text('utf-8'))['PostProcess']['character_dict']
-        _rec = (ort.InferenceSession(str(MODELS / 'rec.onnx'), providers=['CPUExecutionProvider']), [''] + chars + [' '])
-    session, chars = _rec
+    """Two copies of one reader. Ours, trained further, knows many more Arabic typefaces; the original knows the rest better."""
     h, w = img.shape[:2]
     img = cv2.resize(img, (max(16, round(w * 48 / h)), 48), interpolation=cv2.INTER_AREA if h > 48 else cv2.INTER_CUBIC)
     x = ((img.astype(np.float32) / 255 - .5) / .5).transpose(2, 0, 1)[None]
     if x.shape[3] < 320:
         x = np.pad(x, ((0, 0), (0, 0), (0, 0), (0, 320 - x.shape[3])))
+    ours, theirs = _decoded(_reader(TRAINED), x), _decoded(_reader(MODELS / 'rec.onnx'), x)
+    if not ARABIC.search(ours[0]) or (theirs[1] > ours[1] and theirs[0] and not ARABIC.search(theirs[0])):
+        return theirs
+    words = _dictionary()
+    strange = lambda w: bool(re.search('[ء-ي]', w)) and w.strip(':،,;.؛()') not in words
+    if theirs[1] > ours[1] + .15 and any(map(strange, ours[0].split())):
+        ours, theirs = theirs, ours  # on worn paper the surer one is more often right
+    a, b = ours[0].split(), theirs[0].split()
+    if len(a) == len(b):
+        # Either may see a letter too many. A real word is then the better reading.
+        a = [v if strange(w) and re.search('[ء-ي]', v) and not strange(v) else w for w, v in zip(a, b)]
+    return ' '.join(a), ours[1]
+
+
+def _decoded(session, x):
+    """The model writes characters as they appear from left to right; get_display turns that into logical order."""
     p = session.run(None, {session.get_inputs()[0].name: x})[0][0]
     ids, conf, text, scores = p.argmax(1), p.max(1), '', []
     for i, k in enumerate(ids):
         if k and (i == 0 or ids[i - 1] != k):
-            text += chars[k]
+            text += _chars()[k]
             scores.append(float(conf[i]))
     if ARABIC.search(text):
         text = get_display(text, base_dir='R')
