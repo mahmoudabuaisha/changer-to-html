@@ -6,6 +6,7 @@ FONTS_DIR is a node_modules/@fontsource folder. WORDS is a list of Arabic words,
 import io
 import pathlib
 import random
+import re
 import sys
 
 import cv2
@@ -16,6 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'digits'))
 import make_data as digits  # noqa: E402
 
 HEIGHT = 48
+BOOK = ('amiri', 'amiri', 'lateef', 'scheherazade-new', 'noto-naskh-arabic', 'mirza')
 EAST = str.maketrans('0123456789', '٠١٢٣٤٥٦٧٨٩')
 # What business papers say most. Everything else comes from the general word list.
 COMMON = ('فاتورة ضريبية مبيعات رقم الفاتورة تاريخ التاريخ الإصدار الاستحقاق السادة العميل الزبون اسم هاتف الهاتف البريد الإلكتروني العنوان مشتغل مرخص البيان البند الصنف الوصف '
@@ -25,9 +27,9 @@ UNITS = 'واحد اثنان ثلاثة أربعة خمسة ستة سبعة ثم
 MONEY = 'دينار دينارا دنانير شيكل شيكلا شواكل دولار دولارا ريال ريالا درهم درهما جنيه جنيها فلس فلسا أغورة هللة قرش قرشا سنت سنتا'.split()
 
 
-def arabic(r, words):
+def arabic(r, words, stacked):
     k = r.random()
-    w = r.choice(words) if k < .68 else r.choice(COMMON) if k < .84 else r.choice(['', 'و']) + r.choice(UNITS) if k < .95 else r.choice(MONEY)
+    w = r.choice(stacked) if k < .12 else r.choice(words) if k < .68 else r.choice(COMMON) if k < .84 else r.choice(['', 'و']) + r.choice(UNITS) if k < .95 else r.choice(MONEY)
     k = r.random()
     return w + (r.choice(':::::::::،،،،،،.........؛') if k < .22 else '') if k < .97 else f'({w})'
 
@@ -57,7 +59,7 @@ def latin(r):
     return w
 
 
-def parts(r, words):
+def parts(r, words, stacked):
     """Pieces of one line from left to right, each with what it says from left to right."""
     k = r.random()
     if k < .02:
@@ -66,7 +68,7 @@ def parts(r, words):
     if k < .16:
         n = r.randint(1, 4)
         return [(w, w, False) for w in (latin(r) if r.random() < .5 else value(r) for _ in range(n))]
-    line = [arabic(r, words) for _ in range(r.choice([1, 1, 1, 2, 2, 3, 3, 4, 5]))]
+    line = [arabic(r, words, stacked) for _ in range(r.choice([1, 1, 1, 2, 2, 3, 3, 4, 5]))]
     if r.random() < .22:
         line.insert(r.randint(0, len(line)), value(r) if r.random() < .8 else latin(r))
     out = []
@@ -84,15 +86,21 @@ def parts(r, words):
 def draw(pair, line, size, gap):
     made = []
     for text, _, rtl in line:
-        font = next((f for f, have in (pair if rtl else pair[::-1]) if all(ord(c) in have for c in text)), None)
-        if font is None:
-            return None
-        made.append((text, font, rtl, font.getlength(text, direction='rtl' if rtl else 'ltr')))
-    img = Image.new('L', (int(sum(m[3] for m in made) + gap * len(made)) + size * 2, size * 4), 0)
+        # The Arabic files of these fonts hold no ":" or "." or brackets; the Latin files do.
+        runs = re.findall(r'[:.()]+|[^:.()]+', text)[::-1] if rtl else [text]
+        for k, run in enumerate(runs):
+            arab = rtl and run[0] not in ':.()'
+            font = next((f for f, have in (pair if arab else pair[::-1]) if all(ord(c) in have for c in run)), None)
+            if font is None:
+                return None
+            drawn = run.translate(str.maketrans('()', ')(')) if rtl and not arab else run
+            way = 'rtl' if arab else 'ltr'
+            made.append((drawn, font, way, font.getlength(drawn, direction=way), gap if k == len(runs) - 1 else 0))
+    img = Image.new('L', (int(sum(m[3] + m[4] for m in made)) + size * 2, size * 4), 0)
     g, x = ImageDraw.Draw(img), size
-    for text, font, rtl, w in made:
-        g.text((x, size * 2.5), text, font=font, fill=255, anchor='ls', direction='rtl' if rtl else 'ltr')
-        x += w + gap
+    for text, font, way, w, after in made:
+        g.text((x, size * 2.5), text, font=font, fill=255, anchor='ls', direction=way)
+        x += w + after
     return np.asarray(img)
 
 
@@ -113,9 +121,12 @@ def main(folder, words, out, count, seed, flag='', names=''):
     names = set(names.split(',')) if names else set()
     fonts = digits.load(folder, names if flag == '--only' else set(), names if flag == '--without' else set())
     words = [w for w in pathlib.Path(words).read_text('utf-8').split() if 1 < len(w) < 14 and all('\u0621' <= c <= '\u064a' for c in w)]
+    # Book typefaces write these letters on top of each other. Official papers often use such typefaces, so they come up more.
+    stacked = [w for w in words if re.search('لم[جحخ]|ل[جحخم]|[بتثني]ي$|[بتثني]م|م[جحخ]|لله', w)]
+    fonts += [f for name in BOOK for f in digits.load(folder, {name} if flag != '--only' or name in names else {'-'}, names if flag == '--without' else set())] * 3
     flat, widths, labels = [], [], []
     while len(widths) < int(count):
-        size, line = r.randint(28, 60), parts(r, words)
+        size, line = r.randint(28, 60), parts(r, words, stacked)
         pair = [(ImageFont.truetype(io.BytesIO(b), size, layout_engine=ImageFont.Layout.RAQM), have) for b, have in r.choice(fonts)]
         img = draw(pair, line, size, size * r.uniform(.2, .42))
         g = None if img is None else framed(digits.worn(img, r, n, size, 12), r)
