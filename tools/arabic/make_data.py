@@ -29,35 +29,46 @@ def arabic(r, words):
     k = r.random()
     w = r.choice(words) if k < .68 else r.choice(COMMON) if k < .84 else r.choice(['', 'و']) + r.choice(UNITS) if k < .95 else r.choice(MONEY)
     k = r.random()
-    return w + (r.choice([':', ':', '،', '.', '.', '؛']) if k < .14 else '') if k < .97 else f'({w})'
+    return w + (r.choice(':::::::::،،،،،،.........؛') if k < .22 else '') if k < .97 else f'({w})'
 
 
 def value(r):
     d = lambda n: ''.join(r.choice('0123456789') for _ in range(n))
     k = r.random()
     if k < .4:
-        whole = str(r.randint(1, 10 ** r.randint(1, 6)))
-        s = (f'{int(whole):,}' if r.random() < .7 else whole) + '.' + r.choice(['00', d(2), d(3)])
+        whole = r.randint(0, 10 ** r.randint(1, 6))
+        s = (f'{whole:,}' if r.random() < .6 else str(whole)) + r.choice(['.00', '.' + d(2), '.' + d(3), '.000', '.' + r.choice('0123456789') + '00', ''])
     elif k < .6:
         s = r.choice(['/', '-', '/']).join(r.choice([(d(2), d(2), '20' + d(2)), ('20' + d(2), d(2), d(2))]))
     elif k < .7:
         s = r.choice(['%' + d(2), d(2) + '%', d(1) + '%'])
+    elif k < .75:
+        s = r.choice(['05', '02', '+970 5', '+962 7']) + d(r.randint(1, 2)) + r.choice(['-', ' ', '']) + d(3) + r.choice(['-', '', ' ']) + d(4)
     elif k < .8:
         s = r.choice(['INV', 'PO', 'RC', 'A', 'BD', 'NF']) + '-' + d(r.randint(2, 5))
     else:
-        s = d(r.randint(1, 7))
+        s = d(r.choice([1, 1, 1, 2, 2, 3, 4, 5, 7]))
     return s.translate(EAST).replace('%', '٪').replace(',', '٬').replace('.', '٫') if r.random() < .12 and '-' not in s else s
+
+
+def latin(r):
+    while len(w := digits.latin(r)) < 2:  # a lone O or l cannot be told from a number
+        pass
+    return w
 
 
 def parts(r, words):
     """Pieces of one line from left to right, each with what it says from left to right."""
     k = r.random()
-    if k < .14:
+    if k < .02:
+        c = r.choice('##-/%')
+        return [(c, c, False)]
+    if k < .16:
         n = r.randint(1, 4)
-        return [(w, w, False) for w in (r.choice([digits.latin(r), digits.latin(r), value(r)]) for _ in range(n))]
+        return [(w, w, False) for w in (latin(r) if r.random() < .5 else value(r) for _ in range(n))]
     line = [arabic(r, words) for _ in range(r.choice([1, 1, 1, 2, 2, 3, 3, 4, 5]))]
     if r.random() < .22:
-        line.insert(r.randint(0, len(line)), value(r) if r.random() < .8 else digits.latin(r))
+        line.insert(r.randint(0, len(line)), value(r) if r.random() < .8 else latin(r))
     out = []
     for w in reversed(line):
         rtl = any('\u0620' <= c <= '\u064a' for c in w)
