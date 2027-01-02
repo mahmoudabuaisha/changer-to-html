@@ -31,6 +31,10 @@ abstract class TestCase extends BaseTestCase
 
     protected function tearDown(): void
     {
+        // A machine nobody can sit at keeps what a failed test made.
+        if (getenv('KEEP_FAILED') && $this->status()->isFailure()) {
+            File::copyDirectory($this->scratch, getenv('KEEP_FAILED').'/'.$this->name());
+        }
         File::deleteDirectory($this->scratch);
         parent::tearDown();
     }

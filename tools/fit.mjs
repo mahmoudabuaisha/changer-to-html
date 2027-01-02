@@ -59,11 +59,11 @@ try {
     // Blur thickens small text a lot and a heading hardly at all. So each line is drawn in both weights, at its own size, under
     // the one blur that explains the whole page best, and takes the weight that looks like the original.
     const weigh = (family) => {
-      const PX = 10; // canvas pixels per mm
+      const PX = 30; // canvas pixels per mm: large, so that how each system smooths its letters does not matter
       const mmSize = (l, o) => (l.ink.w > l.ink.h * 1.6 && o.shape < 0.35 ? o.sw : o.sh) * 100;
       const drawn = (l, o, blur) => {
         const size = mmSize(l, o) * PX;
-        const k = Math.min(1, 1400 / (((o.m.left + o.m.right) * size) / 100)); const r = blur * PX * k; const pad = Math.ceil(3 * r) + 2;
+        const k = Math.min(1, 2400 / (((o.m.left + o.m.right) * size) / 100)); const r = blur * PX * k; const pad = Math.ceil(3 * r) + 2;
         const at = (v) => (v * size * k) / 100;
         const W = Math.ceil(at(o.m.left + o.m.right)) + 2 * pad; const H = Math.ceil(at(o.m.up + o.m.down)) + 2 * pad;
         ctx.canvas.width = W; ctx.canvas.height = H;
@@ -74,10 +74,11 @@ try {
         for (let i = 3; i < d.length; i += 4) top = Math.max(top, d[i]);
         let [x0, x1, y0, y1] = [W, 0, H, 0];
         for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 0.3 * top) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-        const v = []; // measured as the page is: the ink inside its box, against its darkest strokes
-        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) v.push(d[(y * W + x) * 4 + 3]);
-        const dark = Math.max(1, v.toSorted((a, b) => a - b)[Math.floor(v.length * 0.98)]);
-        return v.reduce((a, b) => a + Math.min(1, b / dark), 0) / v.length;
+        const count = new Float64Array(256); // measured as the page is: the ink inside its box, against its darkest strokes
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) count[d[(y * W + x) * 4 + 3]]++;
+        const all = (x1 - x0 + 1) * (y1 - y0 + 1); let [dark, above] = [255, count[255]];
+        while (dark > 1 && above < all * 0.02) above += count[--dark];
+        return count.reduce((sum, n, v) => sum + n * Math.min(1, v / dark), 0) / all;
       };
       const seen = lines.filter((l) => both[l.id][family].length > 1).map((l) => ({ l, letters: l.text.length, all: both[l.id][family], thin: Math.min(1.3, 4 / mmSize(l, both[l.id][family][0])) }));
       const views = [0, 0.04, 0.08, 0.12, 0.16, 0.2, 0.25, 0.3].map((blur) => ({ blur, lines: seen.map(({ l, all }) => all.map((o) => Math.log(l.coverage / drawn(l, o, blur)))) }));

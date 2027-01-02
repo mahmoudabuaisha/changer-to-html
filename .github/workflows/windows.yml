@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [windows-*.cmd, tools/windows/**, .github/workflows/windows.yml, "worker/**", composer.lock, package-lock.json]
+    paths: [windows-*.cmd, tools/windows/**, .github/workflows/windows.yml, "worker/**", "tools/**", composer.lock, package-lock.json]
 permissions:
   contents: read
 jobs:
@@ -48,11 +48,13 @@ jobs:
           for ($i = 0; $i -lt 240; $i++) { try { Invoke-WebRequest http://127.0.0.1:8000/api/settings -UseBasicParsing -TimeoutSec 3 | Out-Null; break } catch { Start-Sleep 1 } }
           taskkill /T /F /PID $p.Id | Out-Null
           $now = git rev-parse HEAD
+          $new = git rev-parse origin/main # something newer may have arrived while this ran
           "wanted $new, now $now, installed $(Get-Content runtime\installed.txt), started after $i s"
           if ($now -ne $new -or (Get-Content runtime\installed.txt) -ne $new -or $i -ge 240) { exit 1 }
       - name: Tests
         if: always()
         shell: powershell
+        env: { KEEP_FAILED: "${{ github.workspace }}/shots/failed" }
         run: |
           $env:Path = $env:CLEAN
           . tools\windows\env.ps1
